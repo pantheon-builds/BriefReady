@@ -120,15 +120,22 @@ export default function BriefReadyWorkspace() {
         setCmdOpen((v) => !v);
       }
     };
+    const introTimer = setTimeout(() => {
+      if (runIdRef.current === 0) {
+        updatePet('idle', 'Hi! I’m Pip — paste a client chat and I’ll verify every quote.', 4500);
+      }
+    }, 900);
+
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      clearTimeout(introTimer);
       window.removeEventListener('keydown', onKeyDown);
       cancelPendingRun();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (petTimerRef.current) clearTimeout(petTimerRef.current);
       if (themeTimerRef.current) clearTimeout(themeTimerRef.current);
     };
-  }, [cancelPendingRun]);
+  }, [cancelPendingRun, updatePet]);
 
   useEffect(() => {
     document.body.setAttribute('data-stage', stage);
@@ -453,29 +460,29 @@ export default function BriefReadyWorkspace() {
   const commands: CommandItem[] = [
     ...(stage === 'studio' && brief
       ? [
-          { id: 'copy-plain', label: 'Copy Full Brief (WhatsApp / Plain)', hint: 'Copy', run: () => handleCopy('plain') },
-          { id: 'copy-qs', label: 'Copy Client Questions Reply', hint: 'WA', run: () => handleCopy('questions') },
-          { id: 'copy-md', label: 'Copy Full Brief (Markdown)', hint: '.md', run: () => handleCopy('markdown') },
-          { id: 'toggle-src', label: sourceCollapsed ? 'Show Client Message Pane' : 'Hide Client Message Pane', hint: 'Layout', run: () => setSourceCollapsed((v) => !v) },
-          { id: 'inspect-trace', label: 'Inspect Verification Trace', hint: 'Audit', run: () => { setActiveTab('brief'); setTraceToggleTick((n) => n + 1); } },
-          { id: 'tab-brief', label: 'Jump to Brief Tab', hint: 'Tab', run: () => setActiveTab('brief') },
-          { id: 'tab-checklist', label: 'Jump to Checklist Tab', hint: 'Tab', run: () => setActiveTab('checklist') },
-          { id: 'tab-questions', label: 'Jump to Questions Tab', hint: 'Tab', run: () => setActiveTab('questions') },
-          {
-            id: 'new-brief',
-            label: 'Start a New Brief',
-            hint: 'Reset',
-            run: () => {
-              cancelPendingRun();
-              setInputText('');
-              setStage('entry');
-              setParticlePhase('idle');
-              setErrorMessage(null);
-              setValidationHint(null);
-              updatePet('idle', null, 0);
-            },
+        { id: 'copy-plain', label: 'Copy Full Brief (WhatsApp / Plain)', hint: 'Copy', run: () => handleCopy('plain') },
+        { id: 'copy-qs', label: 'Copy Client Questions Reply', hint: 'WA', run: () => handleCopy('questions') },
+        { id: 'copy-md', label: 'Copy Full Brief (Markdown)', hint: '.md', run: () => handleCopy('markdown') },
+        { id: 'toggle-src', label: sourceCollapsed ? 'Show Client Message Pane' : 'Hide Client Message Pane', hint: 'Layout', run: () => setSourceCollapsed((v) => !v) },
+        { id: 'inspect-trace', label: 'Inspect Verification Trace', hint: 'Audit', run: () => { setActiveTab('brief'); setTraceToggleTick((n) => n + 1); } },
+        { id: 'tab-brief', label: 'Jump to Brief Tab', hint: 'Tab', run: () => setActiveTab('brief') },
+        { id: 'tab-checklist', label: 'Jump to Checklist Tab', hint: 'Tab', run: () => setActiveTab('checklist') },
+        { id: 'tab-questions', label: 'Jump to Questions Tab', hint: 'Tab', run: () => setActiveTab('questions') },
+        {
+          id: 'new-brief',
+          label: 'Start a New Brief',
+          hint: 'Reset',
+          run: () => {
+            cancelPendingRun();
+            setInputText('');
+            setStage('entry');
+            setParticlePhase('idle');
+            setErrorMessage(null);
+            setValidationHint(null);
+            updatePet('idle', null, 0);
           },
-        ]
+        },
+      ]
       : []),
     { id: 'pet-toggle', label: petTucked ? 'Wake Pip Companion (/pet)' : 'Hide Pip Companion (/pet)', hint: 'Pet', run: () => setPetTucked((v) => !v) },
     { id: 'theme', label: 'Toggle Light / Dark Theme', hint: 'Theme', run: toggleTheme },
@@ -611,7 +618,7 @@ export default function BriefReadyWorkspace() {
               3200
             );
           } else {
-            updatePet('happy', 'Paste a client chat or hit Demo: Website!', 3000);
+            updatePet('happy', 'Hi! I’m Pip — paste a client chat or hit Demo: Website!', 3200);
           }
         }}
       />
