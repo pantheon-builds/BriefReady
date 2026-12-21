@@ -169,14 +169,14 @@ export default function SourcePane({
           <div key="edit" className="mode-enter flex flex-col gap-3">
             <textarea
               rows={7}
-              maxLength={5000}
+              maxLength={8000}
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
               className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-[14px] leading-relaxed text-[var(--ink)] outline-none resize-y"
             />
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono-code text-[11.5px] text-[var(--ink-muted)]">
-                {draftText.length} / 5000
+                {draftText.length} / 8000
               </span>
               <div className="flex items-center gap-2">
                 <button

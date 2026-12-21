@@ -3,7 +3,8 @@ import { buildLocalMockResponse, cleanWhatsAppMetadata, hydrateBriefResponse } f
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || '').replace(/\/+$/, '');
 const USE_MOCK_FALLBACK = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== 'false';
-const EXTRACT_TIMEOUT_MS = 12_000;
+// Backend worst-case latency: 12s primary + 0.5s backoff + 6s retry = 18.5s
+const EXTRACT_TIMEOUT_MS = 22_000;
 
 export class ExtractApiError extends Error {
   public readonly isTimeout: boolean;
@@ -31,7 +32,7 @@ export interface ExtractResult {
 }
 
 /**
- * Calls POST /api/extract with a 12-second AbortController timeout.
+ * Calls POST /api/extract with a 22-second AbortController timeout.
  * When NEXT_PUBLIC_API_BASE_URL is unset in local dev, resolves via the deterministic local mock.
  */
 export async function extractBrief(
@@ -91,7 +92,7 @@ export async function extractBrief(
   } catch (err) {
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
     if (isAbort) {
-      throw new ExtractApiError('Extraction timed out (12s)', true);
+      throw new ExtractApiError('Extraction timed out (22s)', true);
     }
     if (err instanceof ExtractApiError) throw err;
     if (USE_MOCK_FALLBACK) {

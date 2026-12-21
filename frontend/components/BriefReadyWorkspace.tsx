@@ -63,6 +63,7 @@ export default function BriefReadyWorkspace() {
   const [justPromotedId, setJustPromotedId] = useState<string | null>(null);
   const [badgeBumpTick, setBadgeBumpTick] = useState(0);
   const [traceToggleTick, setTraceToggleTick] = useState(0);
+  const [autoFocusId, setAutoFocusId] = useState<string | null>(null);
 
   const briefRef = useRef<BriefState | null>(null);
   briefRef.current = brief;
@@ -71,6 +72,8 @@ export default function BriefReadyWorkspace() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const petTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const themeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAutoFocus = useCallback(() => setAutoFocusId(null), []);
 
   const cancelPendingRun = useCallback(() => {
     runIdRef.current += 1;
@@ -183,6 +186,7 @@ export default function BriefReadyWorkspace() {
         setTimeout(() => setLoaderStep('Verifying exact verbatim quotes…'), 1200),
         setTimeout(() => setLoaderStep('Building checklist & client questions…'), 3200),
         setTimeout(() => setLoaderStep('Still verifying — almost ready…'), 6500),
+        setTimeout(() => setLoaderStep('Running final verification pass…'), 11500),
       ];
       activeTimersRef.current.push(timerInterval, ...phaseTimers);
 
@@ -287,20 +291,32 @@ export default function BriefReadyWorkspace() {
   );
 
   const studioHandlers = {
-    updateConfirmed: (id: string, text: string) =>
-      mutateBrief((b) => ({ ...b, confirmed: b.confirmed.map((i) => (i.id === id ? { ...i, text } : i)) })),
+    updateConfirmed: (id: string, text: string) => {
+      if (!text.trim()) {
+        setBrief((b) => (b ? { ...b, confirmed: b.confirmed.filter((i) => i.id !== id) } : b));
+        return;
+      }
+      mutateBrief((b) => ({ ...b, confirmed: b.confirmed.map((i) => (i.id === id ? { ...i, text } : i)) }));
+    },
     deleteConfirmed: (id: string) =>
       mutateBrief((b) => ({ ...b, confirmed: b.confirmed.filter((i) => i.id !== id) }), 'Item removed'),
-    addConfirmed: () =>
-      mutateBrief((b) => ({
-        ...b,
-        confirmed: [...b.confirmed, { id: nextId('c'), text: 'New confirmed requirement', quote: '' }],
-      })),
-    updateUnclear: (id: string, text: string) =>
-      mutateBrief((b) => ({ ...b, unclear: b.unclear.map((i) => (i.id === id ? { ...i, text } : i)) })),
+    addConfirmed: () => {
+      const id = nextId('c');
+      setBrief((b) => (b ? { ...b, confirmed: [...b.confirmed, { id, text: '', quote: '' }] } : b));
+      setAutoFocusId(id);
+    },
+    updateUnclear: (id: string, text: string) => {
+      if (!text.trim()) {
+        setBrief((b) => (b ? { ...b, unclear: b.unclear.filter((i) => i.id !== id) } : b));
+        return;
+      }
+      mutateBrief((b) => ({ ...b, unclear: b.unclear.map((i) => (i.id === id ? { ...i, text } : i)) }));
+    },
     deleteUnclear: (id: string) =>
       mutateBrief((b) => ({ ...b, unclear: b.unclear.filter((i) => i.id !== id) }), 'Item removed'),
-    promoteUnclear: (id: string) =>
+    promoteUnclear: (id: string) => {
+      setJustPromotedId(id);
+      setTimeout(() => setJustPromotedId((cur) => (cur === id ? null : cur)), 900);
       mutateBrief((b) => {
         const target = b.unclear.find((i) => i.id === id);
         if (!target) return b;
@@ -309,8 +325,10 @@ export default function BriefReadyWorkspace() {
           unclear: b.unclear.filter((i) => i.id !== id),
           confirmed: [...b.confirmed, { id: target.id, text: target.text, quote: target.quote_if_available }],
         };
-      }, 'Moved to Confirmed'),
+      }, 'Moved to Confirmed');
+    },
     askUnclear: (id: string) => {
+      setBadgeBumpTick((n) => n + 1);
       mutateBrief((b) => {
         const target = b.unclear.find((i) => i.id === id);
         if (!target) return b;
@@ -323,16 +341,23 @@ export default function BriefReadyWorkspace() {
         };
       }, 'Added to Questions tab');
     },
-    addUnclear: () =>
-      mutateBrief((b) => ({
-        ...b,
-        unclear: [...b.unclear, { id: nextId('u'), text: 'New unclear point', quote_if_available: '' }],
-      })),
-    updateMissing: (id: string, decision: string) =>
-      mutateBrief((b) => ({ ...b, missing: b.missing.map((i) => (i.id === id ? { ...i, decision } : i)) })),
+    addUnclear: () => {
+      const id = nextId('u');
+      setBrief((b) => (b ? { ...b, unclear: [...b.unclear, { id, text: '', quote_if_available: '' }] } : b));
+      setAutoFocusId(id);
+    },
+    updateMissing: (id: string, decision: string) => {
+      if (!decision.trim()) {
+        setBrief((b) => (b ? { ...b, missing: b.missing.filter((i) => i.id !== id) } : b));
+        return;
+      }
+      mutateBrief((b) => ({ ...b, missing: b.missing.map((i) => (i.id === id ? { ...i, decision } : i)) }));
+    },
     deleteMissing: (id: string) =>
       mutateBrief((b) => ({ ...b, missing: b.missing.filter((i) => i.id !== id) }), 'Item removed'),
     resolveMissing: (id: string, answer: string) => {
+      setJustPromotedId(id);
+      setTimeout(() => setJustPromotedId((cur) => (cur === id ? null : cur)), 900);
       mutateBrief((b) => {
         const target = b.missing.find((i) => i.id === id);
         if (!target) return b;
@@ -344,11 +369,11 @@ export default function BriefReadyWorkspace() {
       }, 'Moved to Confirmed');
       updatePet('happy', 'Nice! One less missing decision.', 2600);
     },
-    addMissing: () =>
-      mutateBrief((b) => ({
-        ...b,
-        missing: [...b.missing, { id: nextId('m'), decision: 'New missing decision' }],
-      })),
+    addMissing: () => {
+      const id = nextId('m');
+      setBrief((b) => (b ? { ...b, missing: [...b.missing, { id, decision: '' }] } : b));
+      setAutoFocusId(id);
+    },
     toggleChecklist: (id: string) =>
       mutateBrief((b) => ({
         ...b,
@@ -356,8 +381,13 @@ export default function BriefReadyWorkspace() {
           i.id === id ? { ...i, status: i.status === 'done' ? 'pending' : 'done' } : i
         ),
       })),
-    updateChecklist: (id: string, text: string) =>
-      mutateBrief((b) => ({ ...b, checklist: b.checklist.map((i) => (i.id === id ? { ...i, text } : i)) })),
+    updateChecklist: (id: string, text: string) => {
+      if (!text.trim()) {
+        setBrief((b) => (b ? { ...b, checklist: b.checklist.filter((i) => i.id !== id) } : b));
+        return;
+      }
+      mutateBrief((b) => ({ ...b, checklist: b.checklist.map((i) => (i.id === id ? { ...i, text } : i)) }));
+    },
     moveChecklist: (idx: number, dir: -1 | 1) =>
       mutateBrief((b) => {
         const next = [...b.checklist];
@@ -376,11 +406,11 @@ export default function BriefReadyWorkspace() {
       }),
     deleteChecklist: (id: string) =>
       mutateBrief((b) => ({ ...b, checklist: b.checklist.filter((i) => i.id !== id) }), 'Deliverable removed'),
-    addChecklist: () =>
-      mutateBrief((b) => ({
-        ...b,
-        checklist: [...b.checklist, { id: nextId('k'), text: 'New deliverable item', status: 'pending' }],
-      })),
+    addChecklist: () => {
+      const id = nextId('k');
+      setBrief((b) => (b ? { ...b, checklist: [...b.checklist, { id, text: '', status: 'pending' }] } : b));
+      setAutoFocusId(id);
+    },
     toggleQuestionPriority: (id: string) =>
       mutateBrief((b) => ({
         ...b,
@@ -388,8 +418,13 @@ export default function BriefReadyWorkspace() {
           q.id === id ? { ...q, priority: q.priority === 'High' ? 'Medium' : 'High' } : q
         ),
       })),
-    updateQuestion: (id: string, question: string) =>
-      mutateBrief((b) => ({ ...b, questions: b.questions.map((q) => (q.id === id ? { ...q, question } : q)) })),
+    updateQuestion: (id: string, question: string) => {
+      if (!question.trim()) {
+        setBrief((b) => (b ? { ...b, questions: b.questions.filter((q) => q.id !== id) } : b));
+        return;
+      }
+      mutateBrief((b) => ({ ...b, questions: b.questions.map((q) => (q.id === id ? { ...q, question } : q)) }));
+    },
     moveQuestion: (idx: number, dir: -1 | 1) =>
       mutateBrief((b) => {
         const next = [...b.questions];
@@ -408,11 +443,11 @@ export default function BriefReadyWorkspace() {
       }),
     deleteQuestion: (id: string) =>
       mutateBrief((b) => ({ ...b, questions: b.questions.filter((q) => q.id !== id) }), 'Question removed'),
-    addQuestion: () =>
-      mutateBrief((b) => ({
-        ...b,
-        questions: [...b.questions, { id: nextId('q'), question: 'New question for client?', priority: 'High' }],
-      })),
+    addQuestion: () => {
+      const id = nextId('q');
+      setBrief((b) => (b ? { ...b, questions: [...b.questions, { id, question: '', priority: 'High' }] } : b));
+      setAutoFocusId(id);
+    },
   };
 
   const commands: CommandItem[] = [
@@ -504,7 +539,7 @@ export default function BriefReadyWorkspace() {
             try {
               const clip = await navigator.clipboard.readText();
               if (clip?.trim()) {
-                setInputText(clip.trim().slice(0, 5000));
+                setInputText(clip.trim().slice(0, 8000));
                 showToast('Pasted from clipboard');
                 return;
               }
@@ -541,6 +576,8 @@ export default function BriefReadyWorkspace() {
           justPromotedId={justPromotedId}
           badgeBumpTick={badgeBumpTick}
           traceToggleTick={traceToggleTick}
+          autoFocusId={autoFocusId}
+          onClearAutoFocus={clearAutoFocus}
           onChangeTab={setActiveTab}
           onToggleSource={setSourceCollapsed}
           onUpdateTitle={(title) => mutateBrief((b) => ({ ...b, title }))}

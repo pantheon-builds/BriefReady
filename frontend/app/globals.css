@@ -428,6 +428,12 @@
       box-shadow: 0 2px 0 0 var(--ink);
     }
 
+    .inline-editable:empty::before {
+      content: attr(data-placeholder);
+      color: var(--ink-muted);
+      pointer-events: none;
+    }
+
     /* Hairline Editorial Rows */
     .doc-row {
       position: relative;

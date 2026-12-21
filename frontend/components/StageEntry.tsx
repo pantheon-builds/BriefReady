@@ -71,7 +71,7 @@ export default function StageEntry({
               <textarea
                 id="entry-textarea"
                 rows={6}
-                maxLength={5000}
+                maxLength={8000}
                 value={inputText}
                 onChange={(e) => onChangeText(e.target.value)}
                 onKeyDown={(e) => {
@@ -117,10 +117,10 @@ export default function StageEntry({
                 <span
                   id="entry-char-count"
                   className={`font-mono-code text-[11.5px] ${
-                    charCount >= 4800 ? 'text-[var(--missing)]' : 'text-[var(--ink-muted)]'
+                    charCount >= 7600 ? 'text-[var(--missing)]' : 'text-[var(--ink-muted)]'
                   }`}
                 >
-                  {charCount} / 5000
+                  {charCount} / 8000
                 </span>
                 <button
                   id="verify-btn"

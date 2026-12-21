@@ -4,6 +4,9 @@ export type SourceMode = 'highlights' | 'edit';
 export type CopyFormat = 'plain' | 'markdown' | 'email' | 'questions';
 export type PetMode = 'idle' | 'working' | 'happy' | 'error';
 
+export type VerificationStatus = 'confirmed' | 'unclear' | 'to_be_confirmed';
+export type ExtractStatus = 'ok' | 'partial' | 'fallback';
+
 export interface ApiConfirmedItem {
   text: string;
   quote: string;
@@ -20,12 +23,12 @@ export interface ApiMissingItem {
 
 export interface ApiChecklistItem {
   text: string;
-  status: 'pending' | 'done';
+  status: VerificationStatus | 'pending' | 'done';
 }
 
 export interface ApiQuestionItem {
   question: string;
-  priority: 'High' | 'Medium';
+  priority: 'blocker' | 'high' | 'medium' | 'low' | 'High' | 'Medium';
 }
 
 export interface ExtractRequest {
@@ -33,7 +36,8 @@ export interface ExtractRequest {
 }
 
 export interface ExtractResponse {
-  status: 'ok' | 'fallback';
+  status: ExtractStatus;
+  message?: string | null;
   title?: string;
   original_request: string;
   confirmed: ApiConfirmedItem[];
@@ -57,16 +61,22 @@ export interface MissingItem extends ApiMissingItem {
   id: string;
 }
 
-export interface ChecklistItem extends ApiChecklistItem {
+export interface ChecklistItem {
   id: string;
+  text: string;
+  status: 'pending' | 'done';
+  verificationStatus?: VerificationStatus;
 }
 
-export interface ClientQuestion extends ApiQuestionItem {
+export interface ClientQuestion {
   id: string;
+  question: string;
+  priority: 'High' | 'Medium';
 }
 
 export interface BriefState {
-  status: 'ok' | 'fallback';
+  status: ExtractStatus;
+  message?: string | null;
   title: string;
   original_request: string;
   confirmed: ConfirmedItem[];

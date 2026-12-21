@@ -2,9 +2,12 @@
 
 import { useState } from 'react';
 import type { ChecklistItem } from '@/types/brief';
+import InlineEditableText from './InlineEditableText';
 
 interface ChecklistPanelProps {
   items: ChecklistItem[];
+  autoFocusId: string | null;
+  onClearAutoFocus: () => void;
   onToggle: (id: string) => void;
   onUpdate: (id: string, text: string) => void;
   onMove: (idx: number, dir: -1 | 1) => void;
@@ -15,6 +18,8 @@ interface ChecklistPanelProps {
 
 export default function ChecklistPanel({
   items,
+  autoFocusId,
+  onClearAutoFocus,
   onToggle,
   onUpdate,
   onMove,
@@ -23,6 +28,7 @@ export default function ChecklistPanel({
   onAdd,
 }: ChecklistPanelProps) {
   const [justCheckedId, setJustCheckedId] = useState<string | null>(null);
+  const [dragHandleId, setDragHandleId] = useState<string | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
 
@@ -47,11 +53,20 @@ export default function ChecklistPanel({
           items.map((item, idx) => {
             const done = item.status === 'done';
             const popping = justCheckedId === item.id;
+            const needsConfirm =
+              item.verificationStatus === 'to_be_confirmed' ||
+              item.verificationStatus === 'unclear';
             return (
               <div
                 key={item.id}
-                draggable
-                onDragStart={() => setDragIdx(idx)}
+                draggable={dragHandleId === item.id}
+                onDragStart={(e) => {
+                  if (dragHandleId !== item.id) {
+                    e.preventDefault();
+                    return;
+                  }
+                  setDragIdx(idx);
+                }}
                 onDragOver={(e) => {
                   e.preventDefault();
                   if (overIdx !== idx) setOverIdx(idx);
@@ -64,17 +79,21 @@ export default function ChecklistPanel({
                   }
                   setDragIdx(null);
                   setOverIdx(null);
+                  setDragHandleId(null);
                 }}
                 onDragEnd={() => {
                   setDragIdx(null);
                   setOverIdx(null);
+                  setDragHandleId(null);
                 }}
                 className={`doc-row py-3.5 flex items-center gap-3 group ${
                   dragIdx === idx ? 'opacity-45' : ''
                 } ${overIdx === idx && dragIdx !== idx ? 'border-t-2 border-t-[var(--confirmed)]' : ''}`}
               >
                 <span
-                  className="hidden sm:inline-flex shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-60 cursor-grab select-none text-[12px] leading-none"
+                  onMouseDown={() => setDragHandleId(item.id)}
+                  onMouseUp={() => setDragHandleId(null)}
+                  className="hidden sm:inline-flex shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-60 cursor-grab active:cursor-grabbing select-none text-[12px] leading-none"
                   title="Drag to reorder"
                   aria-hidden="true"
                 >
@@ -105,15 +124,23 @@ export default function ChecklistPanel({
                     </svg>
                   )}
                 </button>
-                <div
-                  contentEditable
-                  suppressContentEditableWarning
-                  onBlur={(e) => onUpdate(item.id, e.currentTarget.textContent?.trim() || item.text)}
-                  className={`inline-editable flex-1 text-[14.5px] leading-snug px-1 -mx-1 ${
-                    done ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink)]'
-                  }`}
-                >
-                  {item.text}
+                <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <InlineEditableText
+                    value={item.text}
+                    placeholder="Type a deliverable item…"
+                    autoFocus={autoFocusId === item.id}
+                    onAutoFocused={onClearAutoFocus}
+                    onCommit={(nextVal) => onUpdate(item.id, nextVal)}
+                    onCancelEmpty={() => onUpdate(item.id, '')}
+                    className={`flex-1 min-w-[160px] text-[14.5px] leading-snug px-1 -mx-1 ${
+                      done ? 'line-through text-[var(--ink-muted)]' : 'text-[var(--ink)]'
+                    }`}
+                  />
+                  {needsConfirm && (
+                    <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[var(--unclear-bg)] text-[var(--unclear)] border border-amber-500/25">
+                      To be confirmed
+                    </span>
+                  )}
                 </div>
                 <div className="row-actions shrink-0 flex items-center gap-0.5">
                   <button

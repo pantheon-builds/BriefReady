@@ -1,4 +1,4 @@
-import type { BriefState, ExtractResponse } from '@/types/brief';
+import type { BriefState, ExtractResponse, VerificationStatus } from '@/types/brief';
 
 export type SampleKey = 'demo' | 'hinglish' | 'agency' | 'landing';
 
@@ -223,9 +223,14 @@ export function nextId(prefix: string): string {
   return `${prefix}-${uidSeq}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function isVerificationStatus(val: string): val is VerificationStatus {
+  return val === 'confirmed' || val === 'unclear' || val === 'to_be_confirmed';
+}
+
 export function hydrateBriefResponse(resp: ExtractResponse): BriefState {
   return {
     status: resp.status || 'ok',
+    message: resp.message ?? null,
     title: resp.title?.trim() || 'Project Brief',
     original_request: resp.original_request,
     confirmed: (resp.confirmed || []).map((c) => ({
@@ -242,16 +247,23 @@ export function hydrateBriefResponse(resp: ExtractResponse): BriefState {
       id: nextId('m'),
       decision: m.decision,
     })),
-    checklist: (resp.checklist || []).map((item) => ({
-      id: nextId('k'),
-      text: item.text,
-      status: item.status === 'done' ? 'done' : 'pending',
-    })),
-    questions: (resp.questions || []).map((q) => ({
-      id: nextId('q'),
-      question: q.question,
-      priority: q.priority === 'Medium' ? 'Medium' : 'High',
-    })),
+    checklist: (resp.checklist || []).map((item) => {
+      const rawStatus = String(item.status || '').toLowerCase();
+      return {
+        id: nextId('k'),
+        text: item.text,
+        status: rawStatus === 'done' ? 'done' : 'pending',
+        ...(isVerificationStatus(rawStatus) ? { verificationStatus: rawStatus } : {}),
+      };
+    }),
+    questions: (resp.questions || []).map((q) => {
+      const p = String(q.priority || '').toLowerCase();
+      return {
+        id: nextId('q'),
+        question: q.question,
+        priority: p === 'medium' || p === 'low' ? 'Medium' : 'High',
+      };
+    }),
   };
 }
 

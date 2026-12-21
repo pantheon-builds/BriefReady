@@ -2,9 +2,12 @@
 
 import { useState } from 'react';
 import type { ClientQuestion } from '@/types/brief';
+import InlineEditableText from './InlineEditableText';
 
 interface QuestionsPanelProps {
   questions: ClientQuestion[];
+  autoFocusId: string | null;
+  onClearAutoFocus: () => void;
   onTogglePriority: (id: string) => void;
   onUpdate: (id: string, text: string) => void;
   onMove: (idx: number, dir: -1 | 1) => void;
@@ -16,6 +19,8 @@ interface QuestionsPanelProps {
 
 export default function QuestionsPanel({
   questions,
+  autoFocusId,
+  onClearAutoFocus,
   onTogglePriority,
   onUpdate,
   onMove,
@@ -25,6 +30,7 @@ export default function QuestionsPanel({
   onCopyReply,
 }: QuestionsPanelProps) {
   const [popId, setPopId] = useState<string | null>(null);
+  const [dragHandleId, setDragHandleId] = useState<string | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
 
@@ -59,8 +65,14 @@ export default function QuestionsPanel({
           questions.map((q, idx) => (
             <div
               key={q.id}
-              draggable
-              onDragStart={() => setDragIdx(idx)}
+              draggable={dragHandleId === q.id}
+              onDragStart={(e) => {
+                if (dragHandleId !== q.id) {
+                  e.preventDefault();
+                  return;
+                }
+                setDragIdx(idx);
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 if (overIdx !== idx) setOverIdx(idx);
@@ -73,17 +85,21 @@ export default function QuestionsPanel({
                 }
                 setDragIdx(null);
                 setOverIdx(null);
+                setDragHandleId(null);
               }}
               onDragEnd={() => {
                 setDragIdx(null);
                 setOverIdx(null);
+                setDragHandleId(null);
               }}
               className={`doc-row py-3.5 flex items-start gap-3 group ${
                 dragIdx === idx ? 'opacity-45' : ''
               } ${overIdx === idx && dragIdx !== idx ? 'border-t-2 border-t-[var(--confirmed)]' : ''}`}
             >
               <span
-                className="hidden sm:inline-flex mt-1 shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-60 cursor-grab select-none text-[12px] leading-none"
+                onMouseDown={() => setDragHandleId(q.id)}
+                onMouseUp={() => setDragHandleId(null)}
+                className="hidden sm:inline-flex mt-1 shrink-0 text-[var(--ink-muted)] opacity-0 group-hover:opacity-60 cursor-grab active:cursor-grabbing select-none text-[12px] leading-none"
                 title="Drag to reorder"
                 aria-hidden="true"
               >
@@ -105,14 +121,15 @@ export default function QuestionsPanel({
               >
                 {q.priority}
               </button>
-              <div
-                contentEditable
-                suppressContentEditableWarning
-                onBlur={(e) => onUpdate(q.id, e.currentTarget.textContent?.trim() || q.question)}
-                className="inline-editable flex-1 text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
-              >
-                {q.question}
-              </div>
+              <InlineEditableText
+                value={q.question}
+                placeholder="Type a question for the client…"
+                autoFocus={autoFocusId === q.id}
+                onAutoFocused={onClearAutoFocus}
+                onCommit={(nextVal) => onUpdate(q.id, nextVal)}
+                onCancelEmpty={() => onUpdate(q.id, '')}
+                className="flex-1 text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
+              />
               <div className="row-actions shrink-0 flex items-center gap-0.5">
                 <button
                   type="button"

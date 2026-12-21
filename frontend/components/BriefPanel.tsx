@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { BriefState } from '@/types/brief';
 import { computeVerificationSpans } from '@/lib/formatters';
+import InlineEditableText from './InlineEditableText';
 
 interface BriefPanelProps {
   brief: BriefState;
@@ -11,6 +12,8 @@ interface BriefPanelProps {
   hoveredQuote: string | null;
   justPromotedId: string | null;
   traceToggleTick: number;
+  autoFocusId: string | null;
+  onClearAutoFocus: () => void;
   onPinQuote: (q: string | null) => void;
   onHoverQuote: (q: string | null) => void;
   onCopyQuestions: () => void;
@@ -36,6 +39,8 @@ export default function BriefPanel({
   hoveredQuote,
   justPromotedId,
   traceToggleTick,
+  autoFocusId,
+  onClearAutoFocus,
   onPinQuote,
   onHoverQuote,
   onCopyQuestions,
@@ -202,14 +207,15 @@ export default function BriefPanel({
                   </svg>
                 </span>
                 <div className="flex-1 min-w-0">
-                  <div
-                    contentEditable
-                    suppressContentEditableWarning
-                    onBlur={(e) => onUpdateConfirmed(item.id, e.currentTarget.textContent?.trim() || item.text)}
-                    className="inline-editable text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
-                  >
-                    {item.text}
-                  </div>
+                  <InlineEditableText
+                    value={item.text}
+                    placeholder="Type a confirmed requirement…"
+                    autoFocus={autoFocusId === item.id}
+                    onAutoFocused={onClearAutoFocus}
+                    onCommit={(nextVal) => onUpdateConfirmed(item.id, nextVal)}
+                    onCancelEmpty={() => onUpdateConfirmed(item.id, '')}
+                    className="text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
+                  />
                   {item.quote && (
                     <button
                       type="button"
@@ -268,14 +274,15 @@ export default function BriefPanel({
               >
                 <span className="mt-1.5 shrink-0 w-2 h-2 rounded-full bg-[var(--unclear)] ml-1 mr-1" />
                 <div className="flex-1 min-w-0">
-                  <div
-                    contentEditable
-                    suppressContentEditableWarning
-                    onBlur={(e) => onUpdateUnclear(item.id, e.currentTarget.textContent?.trim() || item.text)}
-                    className="inline-editable text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
-                  >
-                    {item.text}
-                  </div>
+                  <InlineEditableText
+                    value={item.text}
+                    placeholder="Type an unclear point…"
+                    autoFocus={autoFocusId === item.id}
+                    onAutoFocused={onClearAutoFocus}
+                    onCommit={(nextVal) => onUpdateUnclear(item.id, nextVal)}
+                    onCancelEmpty={() => onUpdateUnclear(item.id, '')}
+                    className="text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
+                  />
                   {item.quote_if_available && (
                     <button
                       type="button"
@@ -346,14 +353,15 @@ export default function BriefPanel({
                   <span className="mt-1.5 shrink-0 w-2 h-2 rounded-full border-[1.5px] border-[var(--missing)] ml-1 mr-1" />
                   <div className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex-1 min-w-[200px]">
-                      <div
-                        contentEditable
-                        suppressContentEditableWarning
-                        onBlur={(e) => onUpdateMissing(item.id, e.currentTarget.textContent?.trim() || item.decision)}
-                        className="inline-editable text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
-                      >
-                        {item.decision}
-                      </div>
+                      <InlineEditableText
+                        value={item.decision}
+                        placeholder="Type a missing decision…"
+                        autoFocus={autoFocusId === item.id}
+                        onAutoFocused={onClearAutoFocus}
+                        onCommit={(nextVal) => onUpdateMissing(item.id, nextVal)}
+                        onCancelEmpty={() => onUpdateMissing(item.id, '')}
+                        className="text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
+                      />
                       <span className="inline-block mt-1 font-mono-code text-[11px] mobile-read-13 px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink-muted)]">
                         To be confirmed
                       </span>

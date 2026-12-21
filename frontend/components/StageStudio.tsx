@@ -22,6 +22,8 @@ interface StageStudioProps {
   justPromotedId: string | null;
   badgeBumpTick: number;
   traceToggleTick: number;
+  autoFocusId: string | null;
+  onClearAutoFocus: () => void;
   onChangeTab: (tab: StudioTab) => void;
   onToggleSource: (collapsed: boolean) => void;
   onUpdateTitle: (title: string) => void;
@@ -68,6 +70,8 @@ export default function StageStudio({
   justPromotedId,
   badgeBumpTick,
   traceToggleTick,
+  autoFocusId,
+  onClearAutoFocus,
   onChangeTab,
   onToggleSource,
   onUpdateTitle,
@@ -162,6 +166,8 @@ export default function StageStudio({
 
   const briefCount = brief.confirmed.length + brief.unclear.length + brief.missing.length;
   const doneCount = brief.checklist.filter((i) => i.status === 'done').length;
+  const isPartial = !usedFallback && brief.status === 'partial';
+  const showStatusBanner = usedFallback || brief.status === 'fallback' || brief.status === 'partial';
 
   const primaryCopyLabel =
     activeTab === 'checklist'
@@ -372,10 +378,14 @@ export default function StageStudio({
         </div>
 
         <div className="flex-1 w-full max-w-[740px] mx-auto px-5 sm:px-9 py-7 sm:py-9">
-          {usedFallback && (
+          {showStatusBanner && (
             <div className="mb-6 rounded-xl border border-amber-500/35 bg-[var(--unclear-bg)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[var(--ink)]">
               <span>
-                <strong>Fallback mode:</strong> Drafted deterministically while live extraction was unavailable.
+                <strong>{isPartial ? 'Partial extraction:' : 'Fallback mode:'}</strong>{' '}
+                {brief.message ||
+                  (isPartial
+                    ? 'Some details could not be fully verified — review unclear items below.'
+                    : 'Drafted deterministically while live extraction was unavailable.')}
               </span>
               <button
                 type="button"
@@ -416,6 +426,8 @@ export default function StageStudio({
                 hoveredQuote={hoveredQuote}
                 justPromotedId={justPromotedId}
                 traceToggleTick={traceToggleTick}
+                autoFocusId={autoFocusId}
+                onClearAutoFocus={onClearAutoFocus}
                 onPinQuote={handlePinQuote}
                 onHoverQuote={setHoveredQuote}
                 onCopyQuestions={() => onCopy('questions')}
@@ -438,6 +450,8 @@ export default function StageStudio({
             {activeTab === 'checklist' && (
               <ChecklistPanel
                 items={brief.checklist}
+                autoFocusId={autoFocusId}
+                onClearAutoFocus={onClearAutoFocus}
                 onToggle={handlers.toggleChecklist}
                 onUpdate={handlers.updateChecklist}
                 onMove={handlers.moveChecklist}
@@ -450,6 +464,8 @@ export default function StageStudio({
             {activeTab === 'questions' && (
               <QuestionsPanel
                 questions={brief.questions}
+                autoFocusId={autoFocusId}
+                onClearAutoFocus={onClearAutoFocus}
                 onTogglePriority={handlers.toggleQuestionPriority}
                 onUpdate={handlers.updateQuestion}
                 onMove={handlers.moveQuestion}
