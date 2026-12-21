@@ -2,7 +2,7 @@ import type { BriefState, ExtractResponse } from '@/types/brief';
 import { buildLocalMockResponse, cleanWhatsAppMetadata, hydrateBriefResponse } from './samples';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || '').replace(/\/+$/, '');
-const USE_MOCK_FALLBACK = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK !== 'false';
+const USE_MOCK_FALLBACK = process.env.NEXT_PUBLIC_USE_MOCK_FALLBACK === 'true';
 // Backend worst-case latency: 12s primary + 0.5s backoff + 6s retry = 18.5s
 const EXTRACT_TIMEOUT_MS = 22_000;
 
@@ -40,7 +40,15 @@ export async function extractBrief(
   options: { forceFallback?: boolean } = {}
 ): Promise<ExtractResult> {
   const { cleaned, cleanedCount } = cleanWhatsAppMetadata(rawText);
-  const payloadText = (cleaned || rawText).trim();
+  const candidate = (cleaned || rawText).trim();
+  const payloadText = candidate.length >= 10 ? candidate : rawText.trim();
+
+  if (payloadText.length < 10 || payloadText.length > 8000) {
+    throw new ExtractApiError(
+      'Request must be between 10 and 8,000 characters (excluding surrounding spaces).',
+      false
+    );
+  }
 
   if (options.forceFallback) {
     await new Promise((r) => setTimeout(r, 450));
@@ -75,6 +83,12 @@ export async function extractBrief(
     });
 
     if (!res.ok) {
+      if (res.status === 422) {
+        throw new ExtractApiError(
+          'Request must be between 10 and 8,000 characters (with at least 10 non-whitespace characters).',
+          false
+        );
+      }
       throw new ExtractApiError(`Extraction API returned HTTP ${res.status}`, false);
     }
 
