@@ -45,16 +45,8 @@ def _extract_raw_text(response: Any) -> str:
 
 
 def _call_gemini(original_request: str, settings: Settings, timeout_seconds: float) -> str:
-    # Disable SDK-level retries so our bounded retry loop is the sole retry authority.
-    timeout_ms = max(1, int(timeout_seconds * 1000))
-    client = genai.Client(
-        api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(
-            timeout=timeout_ms,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
-    )
-
+    # Gemini rejects server deadlines < 10s with 400; enforce exact timeout client-side via httpx.
+    server_timeout_ms = max(10_000, int(timeout_seconds * 1000))
     thinking_config = (
         types.ThinkingConfig(thinking_budget=settings.gemini_thinking_budget)
         if settings.gemini_thinking_budget is not None
@@ -71,11 +63,21 @@ def _call_gemini(original_request: str, settings: Settings, timeout_seconds: flo
 
     guarded = guard_client_message(original_request)
     user_prompt = build_user_prompt(guarded.framed_message)
-    response = client.models.generate_content(
-        model=settings.gemini_model,
-        contents=user_prompt,
-        config=config,
-    )
+    with httpx.Client(timeout=timeout_seconds) as http_client:
+        # Disable SDK-level retries so our bounded retry loop is the sole retry authority.
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(
+                timeout=server_timeout_ms,
+                retry_options=types.HttpRetryOptions(attempts=1),
+                httpx_client=http_client,
+            ),
+        )
+        response = client.models.generate_content(
+            model=settings.gemini_model,
+            contents=user_prompt,
+            config=config,
+        )
     return _extract_raw_text(response)
 
 
