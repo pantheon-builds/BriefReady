@@ -2,12 +2,17 @@
 
 Stateless FastAPI service for **BriefReady** (Team Pantheon, CodeUnited India 2026). No database, no auth, no saved history, and zero request-body logging.
 
+- **Live API:** https://api-production-91acde54.up.railway.app
+- **Health check:** https://api-production-91acde54.up.railway.app/health
+- **Interactive docs:** https://api-production-91acde54.up.railway.app/docs
+
 ## Structure
 - `main.py` — FastAPI app, CORS, metadata-only logging middleware, `422` input stripping, `GET /health`, and `POST /api/extract`
 - `config.py` — Environment settings via `python-dotenv` + Pydantic
 - `schemas.py` — Strict Pydantic v2 contract (`10..8,000` chars, `extra="forbid"`)
 - `evidence_gate.py` — Pure-Python exact-substring verification (`quote in original_request`); downgrades unverified `Confirmed` items to `unclear` with `quote_if_available=None`
-- `llm_adapter.py` — Gemini structured extraction boundary (`12s` primary timeout, max `1` retry on transient network/`429`/`5xx` with `0.5s` backoff and `6s` cap, SDK retries disabled, truncation rejected)
+- `llm_adapter.py` — Gemini structured extraction boundary (`12s` primary timeout, max `1` retry on transient network/`429`/`5xx` with `0.5s` backoff and `6s` client cap / `>=10s` Gemini server deadline, SDK retries disabled, truncation rejected)
+- `ai_ml/` — Per-request nonce framing (`nonce_guard.py`), extraction prompt (`prompt.py`), post-gate question dedup/prioritization (`question_tuning.py`), and 25-case offline safety evaluator
 - `fallback.py` — Deterministic, schema-valid fallback with zero `Confirmed` claims
 - `tests/` — Offline pytest suite (`test_health.py`, `test_extract_bounds.py`, `test_evidence_gate.py`, `test_llm_failure.py`)
 
@@ -21,7 +26,7 @@ uvicorn main:app --reload --workers 1 --no-access-log
 
 Run tests (requires `pytest`):
 ```bash
-python -m pytest backend/tests/ -v
+python -m pytest backend/tests/ backend/ai_ml/tests/ -v
 ```
 
 ## Endpoints
@@ -59,14 +64,14 @@ See `.env.example`. Never commit `.env` or API keys.
 - **Build command:** `pip install -r requirements.txt`
 - **Start command:** `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log` (also in `Procfile`)
 - **Health check path:** `/health`
-- **Required host secrets:** `GEMINI_API_KEY`, `CORS_ORIGINS` (exact Vercel origin, no wildcard)
+- **Required host secrets:** `GEMINI_API_KEY`, `CORS_ORIGINS=https://briefready-wheat-nine.vercel.app,http://localhost:3000`
 
 Keep `--workers 1 --no-access-log` enabled so the service stays single-worker and Uvicorn does not log query strings.
 
-## Verified Local Versions
-Tested on `Python 3.14.7` with:
-`fastapi 0.141.1`, `uvicorn 0.53.0`, `pydantic 2.13.5`, `python-dotenv 1.2.4`, `google-genai 2.34.0`, `httpx 0.28.1`, `pytest 9.2.0`.
+## Verified Versions
+- Local: `Python 3.14.7`, `fastapi 0.141.1`, `uvicorn 0.53.0`, `pydantic 2.13.5`, `python-dotenv 1.2.4`, `google-genai 2.34.0`, `httpx 0.28.1`, `pytest 9.2.0`
+- Railway production: `Python 3.13.18`, `fastapi 0.168.4`, `uvicorn 0.58.0`, `pydantic 2.14.4`, `python-dotenv 1.2.4`, `google-genai 2.34.0`, `httpx 0.29.0`
 
 ## Teammate Handoff Notes
-- **Shubham (AI/ML):** Verify live API access and set the exact `GEMINI_MODEL` (default is `gemini-3.5-flash-lite` after the Dec 1, 2026 `gemini-2.5-flash` deprecation; Round 1 PDF listed Gemini 3.5 Flash, superseded by `gemini-3.6-flash`/`gemini-3.8-flash`). Review/tune `SYSTEM_INSTRUCTION` in `llm_adapter.py`.
-- **Ekansh (Frontend):** Point the Next.js client at `POST /api/extract`. Note `BriefReady_R2_Prototype.html` currently uses `5..5000` chars, `checklist.status` = `pending`/`done`, and `questions.priority` = `High`/`Medium` — align those with `schemas.py` during Next.js wiring.
+- **Shubham (AI/ML):** `gemini-3.5-flash-lite` is live and verified on Railway via `response_json_schema`. Review/tune `SYSTEM_INSTRUCTION` in `ai_ml/prompt.py` as needed for evaluation cases.
+- **Ekansh (Frontend):** Point Vercel `NEXT_PUBLIC_API_BASE_URL` at `https://api-production-91acde54.up.railway.app` and set `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`. Railway `CORS_ORIGINS` already allows `https://briefready-wheat-nine.vercel.app`.
