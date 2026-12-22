@@ -31,7 +31,7 @@ interface ToastState {
 
 export default function BriefReadyWorkspace() {
   const [stage, setStage] = useState<AppStage>('entry');
-  const [inputText, setInputText] = useState<string>(SAMPLES.hinglish.original_request);
+  const [inputText, setInputText] = useState<string>('');
   const [brief, setBrief] = useState<BriefState | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('brief');
   const [sourceCollapsed, setSourceCollapsed] = useState(false);
@@ -106,8 +106,7 @@ export default function BriefReadyWorkspace() {
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || ''));
     try {
       const saved = localStorage.getItem('briefready_theme');
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const dark = saved ? saved === 'dark' : prefersDark;
+      const dark = saved === 'dark';
       setIsDark(dark);
       document.documentElement.classList.toggle('dark', dark);
     } catch {
