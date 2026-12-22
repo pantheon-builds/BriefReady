@@ -9,6 +9,7 @@ Zero-login web app that turns messy client messages (WhatsApp, Slack, DM, email)
 - **Backend API (Railway):** https://api-production-91acde54.up.railway.app
 - **Health check:** https://api-production-91acde54.up.railway.app/health
 - **API docs:** https://api-production-91acde54.up.railway.app/docs
+- **Demo Video:** https://drive.google.com/file/d/1GOR35OlMxikuq4hnU8VTYS9QR_ZCYPbm/view
 
 ## Structure
 - `frontend/` — Next.js 15 + React 19 + TypeScript + Tailwind UI (stateless; dark/light theme preference only in `localStorage`)

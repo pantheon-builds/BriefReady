@@ -50,7 +50,7 @@ See `.env.example`. Never commit `.env` or API keys.
 |---|---|---|
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated frontend origins (set to the Vercel URL in production) |
 | `GEMINI_API_KEY` | *(empty)* | Set in host secrets; empty returns safe fallback |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Confirm exact live model ID with Shubham before deploy (`gemini-2.5-flash` deprecated Dec 1, 2026) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Live model ID verified on Railway via `response_json_schema` |
 | `GEMINI_TEMPERATURE` | `0.1` | Extraction temperature |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `4096` | Truncated output is rejected without retry |
 | `GEMINI_THINKING_BUDGET` | *(blank)* | Omitted for Gemini 3/3.5+ models (they use `thinking_level`; `gemini-3.5-flash-lite` defaults to `MINIMAL`) |
@@ -71,7 +71,3 @@ Keep `--workers 1 --no-access-log` enabled so the service stays single-worker an
 ## Verified Versions
 - Local: `Python 3.14.7`, `fastapi 0.141.1`, `uvicorn 0.53.0`, `pydantic 2.13.5`, `python-dotenv 1.2.4`, `google-genai 2.34.0`, `httpx 0.28.1`, `pytest 9.2.0`
 - Railway production: `Python 3.13.18`, `fastapi 0.168.4`, `uvicorn 0.58.0`, `pydantic 2.14.4`, `python-dotenv 1.2.4`, `google-genai 2.34.0`, `httpx 0.29.0`
-
-## Teammate Handoff Notes
-- **Shubham (AI/ML):** `gemini-3.5-flash-lite` is live and verified on Railway via `response_json_schema`. Review/tune `SYSTEM_INSTRUCTION` in `ai_ml/prompt.py` as needed for evaluation cases.
-- **Ekansh (Frontend):** Point Vercel `NEXT_PUBLIC_API_BASE_URL` at `https://api-production-91acde54.up.railway.app` and set `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`. Railway `CORS_ORIGINS` already allows `https://briefready-wheat-nine.vercel.app`.
