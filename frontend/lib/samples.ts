@@ -306,10 +306,6 @@ export function buildLocalMockResponse(rawText: string, forceFallback = false): 
     }
   }
 
-  if (confirmed.length === 0 && !forceFallback && sentences[0]) {
-    confirmed.push({ text: sentences[0], quote: sentences[0] });
-  }
-
   return {
     status: forceFallback ? 'fallback' : 'ok',
     title: 'Client Project Brief',

@@ -96,7 +96,7 @@ export default function BriefPanel({
             className="inline-flex items-center gap-1 font-mono-code text-[11.5px] text-[var(--ink-muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
             aria-expanded={traceOpen}
           >
-            <span id="trace-summary-label">{spans.length} quotes matched</span>
+            <span id="trace-summary-label">{spans.filter((s) => s.status === 'EXACT_MATCH').length} quotes matched</span>
             <svg
               className={`transition-transform duration-200 ${traceOpen ? 'rotate-180' : ''}`}
               width="12"
@@ -195,11 +195,9 @@ export default function BriefPanel({
                 onMouseEnter={() => item.quote && onHoverQuote(item.quote)}
                 onMouseLeave={() => onHoverQuote(null)}
                 style={!hasSwept ? { animationDelay: `${idx * 45}ms` } : undefined}
-                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${
-                  pinnedQuote && item.quote === pinnedQuote ? 'is-pinned-row' : ''
-                } ${hoveredQuote && item.quote === hoveredQuote ? 'is-linked-hover' : ''} ${
-                  justPromotedId === item.id ? 'row-just-promoted' : ''
-                }`}
+                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.quote === pinnedQuote ? 'is-pinned-row' : ''
+                  } ${hoveredQuote && item.quote === hoveredQuote ? 'is-linked-hover' : ''} ${justPromotedId === item.id ? 'row-just-promoted' : ''
+                  }`}
               >
                 <span className="mt-1 shrink-0 w-4 h-4 rounded-full bg-[var(--confirmed-bg)] text-[var(--confirmed)] flex items-center justify-center">
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -268,9 +266,8 @@ export default function BriefPanel({
                 onMouseLeave={() => onHoverQuote(null)}
                 data-bucket="unclear"
                 style={!hasSwept ? { animationDelay: `${(c + idx) * 45}ms` } : undefined}
-                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${
-                  pinnedQuote && item.quote_if_available === pinnedQuote ? 'is-pinned-row' : ''
-                } ${hoveredQuote && item.quote_if_available === hoveredQuote ? 'is-linked-hover' : ''}`}
+                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.quote_if_available === pinnedQuote ? 'is-pinned-row' : ''
+                  } ${hoveredQuote && item.quote_if_available === hoveredQuote ? 'is-linked-hover' : ''}`}
               >
                 <span className="mt-1.5 shrink-0 w-2 h-2 rounded-full bg-[var(--unclear)] ml-1 mr-1" />
                 <div className="flex-1 min-w-0">

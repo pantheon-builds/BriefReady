@@ -39,6 +39,12 @@ export function computeVerificationSpans(brief: BriefState): VerificationSpan[] 
   return spans.sort((a, b) => a.start - b.start);
 }
 
+function checklistSuffix(item: BriefState['checklist'][number]): string {
+  return item.verificationStatus === 'to_be_confirmed' || item.verificationStatus === 'unclear'
+    ? ' (To be confirmed)'
+    : '';
+}
+
 export function formatFullBriefPlain(b: BriefState): string {
   const lines: string[] = [b.title.toUpperCase(), ''];
   lines.push('CONFIRMED REQUIREMENTS:');
@@ -54,7 +60,7 @@ export function formatFullBriefPlain(b: BriefState): string {
   b.missing.forEach((i) => lines.push(`• ${i.decision} — To be confirmed`));
 
   lines.push('', 'DELIVERABLES CHECKLIST:');
-  b.checklist.forEach((i) => lines.push(`${i.status === 'done' ? '[x]' : '[ ]'} ${i.text}`));
+  b.checklist.forEach((i) => lines.push(`${i.status === 'done' ? '[x]' : '[ ]'} ${i.text}${checklistSuffix(i)}`));
 
   lines.push('', 'QUESTIONS FOR CLIENT:');
   b.questions.forEach((q, idx) => lines.push(`${idx + 1}. [${q.priority}] ${q.question}`));
@@ -70,7 +76,7 @@ export function formatFullBriefMarkdown(b: BriefState): string {
   lines.push('', '## Missing Decisions');
   b.missing.forEach((i) => lines.push(`- ${i.decision} *(To be confirmed)*`));
   lines.push('', '## Deliverables');
-  b.checklist.forEach((i) => lines.push(`- [${i.status === 'done' ? 'x' : ' '}] ${i.text}`));
+  b.checklist.forEach((i) => lines.push(`- [${i.status === 'done' ? 'x' : ' '}] ${i.text}${checklistSuffix(i)}`));
   lines.push('', '## Questions for Client');
   b.questions.forEach((q, idx) => lines.push(`${idx + 1}. **[${q.priority}]** ${q.question}`));
   return lines.join('\n');
@@ -99,7 +105,7 @@ export function formatClientEmail(b: BriefState): string {
 }
 
 export function formatChecklistText(b: BriefState): string {
-  return b.checklist.map((i) => `${i.status === 'done' ? '[x]' : '[ ]'} ${i.text}`).join('\n');
+  return b.checklist.map((i) => `${i.status === 'done' ? '[x]' : '[ ]'} ${i.text}${checklistSuffix(i)}`).join('\n');
 }
 
 export function formatQuestionsReplyText(b: BriefState): string {

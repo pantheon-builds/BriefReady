@@ -193,7 +193,7 @@ export default function BriefReadyWorkspace() {
         setTimeout(() => setLoaderStep('Building checklist & client questions…'), 3200),
         setTimeout(() => setLoaderStep('Still verifying — almost ready…'), 6500),
         setTimeout(() => setLoaderStep('Running final verification pass…'), 11500),
-      ];
+      ];  // Local UI development mode when backend URL is not configured yet
       activeTimersRef.current.push(timerInterval, ...phaseTimers);
 
       const clearPhaseTimers = () => {
@@ -228,11 +228,19 @@ export default function BriefReadyWorkspace() {
           if (result.cleanedWhatsAppCount > 0) {
             showToast(`Cleaned ${result.cleanedWhatsAppCount} WhatsApp timestamp(s)`);
           }
-          updatePet(
-            'happy',
-            `${result.brief.confirmed.length} quotes verified · ${result.brief.questions.length} questions ready!`,
-            3600
-          );
+          if (result.usedFallback || result.brief.status === 'fallback') {
+            updatePet(
+              'error',
+              'Fallback mode — live verification unavailable. Please review manually.',
+              4200
+            );
+          } else {
+            updatePet(
+              'happy',
+              `${result.brief.confirmed.length} quotes verified · ${result.brief.questions.length} questions ready!`,
+              3600
+            );
+          }
         }, 220);
         activeTimersRef.current.push(revealTimer);
       } catch (err) {

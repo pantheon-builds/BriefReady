@@ -62,6 +62,9 @@ export async function extractBrief(
 
   // Local UI development mode when backend URL is not configured yet
   if (!API_BASE) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ExtractApiError('Backend API URL is not configured', false);
+    }
     await new Promise((r) => setTimeout(r, 1150));
     const mock = buildLocalMockResponse(payloadText, false);
     return {
