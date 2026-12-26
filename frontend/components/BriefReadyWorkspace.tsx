@@ -42,6 +42,7 @@ export default function BriefReadyWorkspace() {
 
   const [isDark, setIsDark] = useState(false);
   const [isMac, setIsMac] = useState(false);
+  const [winterEnabled, setWinterEnabled] = useState(true);
 
   const [validationHint, setValidationHint] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export default function BriefReadyWorkspace() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const petTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const themeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const petThemeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearAutoFocus = useCallback(() => setAutoFocusId(null), []);
 
@@ -140,24 +142,35 @@ export default function BriefReadyWorkspace() {
     document.body.setAttribute('data-stage', stage);
   }, [stage]);
 
+  useEffect(() => {
+    document.body.classList.toggle('snow-off', !winterEnabled);
+  }, [winterEnabled]);
+
   const toggleTheme = useCallback(() => {
     const html = document.documentElement;
     html.classList.add('theme-transitioning');
     if (themeTimerRef.current) clearTimeout(themeTimerRef.current);
-    setIsDark((prev) => {
-      const next = !prev;
-      html.classList.toggle('dark', next);
-      try {
-        localStorage.setItem('briefready_theme', next ? 'dark' : 'light');
-      } catch {
-        // Ignore
-      }
-      return next;
-    });
+    const next = !isDark;
+    setIsDark(next);
+    html.classList.toggle('dark', next);
+    try {
+      localStorage.setItem('briefready_theme', next ? 'dark' : 'light');
+    } catch {
+      // Ignore
+    }
+    if (petThemeTimerRef.current) clearTimeout(petThemeTimerRef.current);
+    if (stage !== 'loading') {
+      const nextMode: PetMode = next ? 'sleepy' : 'sunlit';
+      const nextMsg = next ? 'Cozy dark mode… zzz' : 'Whoa, bright sunshine!';
+      updatePet(nextMode, nextMsg, 4600);
+      petThemeTimerRef.current = setTimeout(() => {
+        setPetMode((curr) => (curr === nextMode ? 'idle' : curr));
+      }, 4600);
+    }
     themeTimerRef.current = setTimeout(() => {
       html.classList.remove('theme-transitioning');
     }, 460);
-  }, []);
+  }, [isDark, stage, updatePet]);
 
   const runVerification = useCallback(
     async (text: string, forceFallback = false) => {
@@ -534,6 +547,8 @@ export default function BriefReadyWorkspace() {
           setValidationHint(null);
           updatePet('idle', null, 0);
         }}
+        winterEnabled={winterEnabled}
+        onToggleWinter={() => setWinterEnabled((v) => !v)}
         onOpenCommands={() => setCmdOpen(true)}
         onToggleTheme={toggleTheme}
       />
@@ -541,6 +556,7 @@ export default function BriefReadyWorkspace() {
       <main className="relative z-10 flex-1 min-h-0 flex flex-col lg:overflow-hidden">
         <StageEntry
           active={stage === 'entry'}
+          winterEnabled={winterEnabled}
           inputText={inputText}
           isMac={isMac}
           validationHint={validationHint}

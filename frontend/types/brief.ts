@@ -2,7 +2,7 @@ export type AppStage = 'entry' | 'loading' | 'studio';
 export type StudioTab = 'brief' | 'checklist' | 'questions';
 export type SourceMode = 'highlights' | 'edit';
 export type CopyFormat = 'plain' | 'markdown' | 'email' | 'questions';
-export type PetMode = 'idle' | 'working' | 'happy' | 'error';
+export type PetMode = 'idle' | 'working' | 'happy' | 'error' | 'sleepy' | 'sunlit';
 
 export type VerificationStatus = 'confirmed' | 'unclear' | 'to_be_confirmed';
 export type ExtractStatus = 'ok' | 'partial' | 'fallback';

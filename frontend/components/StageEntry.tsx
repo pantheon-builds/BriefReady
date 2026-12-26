@@ -2,9 +2,11 @@
 
 import type { SampleKey } from '@/lib/samples';
 import { triggerButtonRipple } from '@/lib/formatters';
+import WinterPromptOverlay from './WinterPromptOverlay';
 
 interface StageEntryProps {
   active: boolean;
+  winterEnabled: boolean;
   inputText: string;
   isMac: boolean;
   validationHint: string | null;
@@ -25,6 +27,7 @@ const SAMPLE_BUTTONS: { key: SampleKey; label: string }[] = [
 
 export default function StageEntry({
   active,
+  winterEnabled,
   inputText,
   isMac,
   validationHint,
@@ -57,14 +60,18 @@ export default function StageEntry({
           </p>
         </div>
 
-        <div className="prompt-glow-wrap">
+        <div className="prompt-glow-wrap" id="prompt-snow-wrap">
           <div className="prompt-glow-halo" aria-hidden="true" />
           <div className="prompt-glow-ring" aria-hidden="true" />
+          <canvas id="prompt-snow-physics" aria-hidden="true" />
+          <canvas id="prompt-characters-layer" aria-hidden="true" />
           <div
-            className="prompt-sheet-card relative z-10 rounded-2xl bg-[var(--surface)] transition-all duration-200"
+            id="prompt-sheet-card"
+            className="prompt-sheet-card relative z-10 rounded-2xl bg-[var(--surface)] transition-all duration-200 overflow-hidden"
             style={{ boxShadow: 'var(--shadow-sheet)' }}
           >
-            <div className="p-5 sm:p-6 pb-3">
+            <canvas id="prompt-corner-frost" aria-hidden="true" />
+            <div id="prompt-input-stage" className="prompt-input-stage p-5 sm:p-6 pb-3">
               <label htmlFor="entry-textarea" className="sr-only">
                 Paste client message
               </label>
@@ -176,6 +183,8 @@ export default function StageEntry({
             </div>
           </div>
         )}
+
+        <WinterPromptOverlay active={active} winterEnabled={winterEnabled} />
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[12px] mobile-read-13 text-[var(--ink-muted)]">
           <span>Exact-quote verified</span>

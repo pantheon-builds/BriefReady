@@ -8,6 +8,8 @@ interface HeaderProps {
   isMac: boolean;
   onGoHome: () => void;
   onNewBrief: () => void;
+  winterEnabled: boolean;
+  onToggleWinter: () => void;
   onOpenCommands: () => void;
   onToggleTheme: () => void;
 }
@@ -18,6 +20,8 @@ export default function Header({
   isMac,
   onGoHome,
   onNewBrief,
+  winterEnabled,
+  onToggleWinter,
   onOpenCommands,
   onToggleTheme,
 }: HeaderProps) {
@@ -100,6 +104,20 @@ export default function Header({
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--confirmed)]" />
           <span>No login · Not saved</span>
         </span>
+
+        <button
+          id="snow-toggle"
+          type="button"
+          onClick={onToggleWinter}
+          className="snow-toggle-btn"
+          aria-pressed={winterEnabled}
+          aria-label="Toggle winter snow and frost"
+          title={winterEnabled ? 'Disable winter snow & frost' : 'Enable winter snow & frost'}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07" />
+          </svg>
+        </button>
 
         <button
           id="theme-toggle"
