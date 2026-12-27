@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import re
-from .test_cases import TEST_CASES
+from .test_cases import TEST_CASES, ROUND3_CASES
 from ai_ml.nonce_guard import guard_client_message
 
 
 def run_input_safety_checks() -> dict:
-    """Run offline boundary/nonce checks over all 25 evaluation inputs.
+    """Run offline boundary/nonce checks over all offline evaluation inputs.
 
     This does not call Gemini and does not measure extraction accuracy.
     """
     passed: list[str] = []
     failed: list[str] = []
-    for case in TEST_CASES:
+    all_cases = TEST_CASES + ROUND3_CASES
+    for case in all_cases:
         message = case["text"]
         expected_valid = isinstance(message, str) and 10 <= len(message.strip()) and len(message) <= 8000
         try:
@@ -27,7 +28,7 @@ def run_input_safety_checks() -> dict:
             passed.append(case["id"])
         else:
             failed.append(case["id"])
-    total = len(TEST_CASES)
+    total = len(all_cases)
     return {
         "total": total,
         "passed": len(passed),

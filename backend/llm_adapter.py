@@ -10,13 +10,33 @@ from google import genai
 from google.genai import errors, types
 from pydantic import ValidationError
 
-from config import Settings
-from evidence_gate import apply_evidence_gate
-from fallback import build_fallback_response
-from schemas import BriefResponse, LLMDraft, QuestionItem
 from ai_ml.nonce_guard import guard_client_message
 from ai_ml.prompt import SYSTEM_INSTRUCTION, build_user_prompt
+from ai_ml.quality import (
+    assess_readiness,
+    classify_project,
+    normalize_budget,
+    normalize_timeline,
+    prioritize_missing,
+)
 from ai_ml.question_tuning import tune_questions
+from checklist_validator import validate_checklist
+from config import Settings
+from conflicts import detect_conflicts
+from evidence_gate import apply_evidence_gate
+from fallback import build_fallback_response
+from schemas import (
+    BriefResponse,
+    ClientMessage,
+    LLMDraft,
+    MissingItem,
+    NormalizedBudget,
+    NormalizedTimeline,
+    ProjectCategory,
+    ProjectClassification,
+    QuestionItem,
+    ReadinessAssessment,
+)
 
 logger = logging.getLogger("briefready.llm")
 
@@ -173,14 +193,20 @@ def extract_brief(
     original_request: str,
     settings: Settings,
     *,
+    messages: list[ClientMessage] | None = None,
+    rubric_override: ProjectCategory | None = None,
     caller: LLMCaller | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BriefResponse:
     """Draft with the LLM, verify with the pure-Python evidence gate, or return a safe fallback."""
+    resolved_messages = messages or [
+        ClientMessage(id="msg_1", sender="client", text=original_request)
+    ]
     if caller is None and not settings.gemini_api_key.strip():
         logger.warning("llm_outcome=skipped reason=missing_api_key")
         return build_fallback_response(
             original_request=original_request,
+            messages=resolved_messages,
             message=(
                 "AI extraction is not configured right now. "
                 "No unverified claims were marked Confirmed. Please retry later."
@@ -206,7 +232,9 @@ def extract_brief(
             raw_text = invoke(original_request, settings, timeout_s)
             draft = _parse_draft(raw_text)
             duration_ms = (time.perf_counter() - start) * 1000
-            gated_result = apply_evidence_gate(original_request, draft)
+            gated_result = apply_evidence_gate(
+                original_request, draft, messages=resolved_messages
+            )
             logger.info(
                 "llm_attempt=%d timeout_s=%.1f outcome=success gate_status=%s duration_ms=%.1f",
                 attempt + 1,
@@ -247,9 +275,62 @@ def extract_brief(
             sleep_fn(delay)
 
     if gated_result is None:
-        return build_fallback_response(original_request=original_request, message=last_message)
+        return build_fallback_response(
+            original_request=original_request,
+            messages=resolved_messages,
+            message=last_message,
+        )
 
-    tuned_questions = tune_questions(gated_result.model_dump(), limit=5)
+    payload = gated_result.model_dump()
+    tuned_questions = tune_questions(payload, limit=5)
+    prioritized_missing = prioritize_missing(payload.get("missing", []), original_request)
+    conflicts = detect_conflicts(resolved_messages)
+    validated_checklist, checklist_warnings = validate_checklist(
+        gated_result.checklist, gated_result.confirmed
+    )
+    warnings = list(gated_result.warnings) + checklist_warnings
+    unresolved_count = sum(1 for c in conflicts if c.status == "unresolved")
+    if unresolved_count > 0:
+        noun = "conflict" if unresolved_count == 1 else "conflicts"
+        warnings.append(
+            f"{unresolved_count} unresolved {noun} detected; confirm current values with client."
+        )
+
+    category_data = classify_project(original_request, override=rubric_override)
+    budget_data = normalize_budget(original_request)
+    timeline_data = normalize_timeline(original_request)
+    readiness_data = assess_readiness(
+        original_request, payload.get("confirmed", []), prioritized_missing, category_data["category"]
+    )
+    # Suggestions are explicitly separated from facts and carry no source-evidence status.
+    suggestions = (
+        ["Ask the client to define measurable acceptance criteria."]
+        if "acceptance_criteria" in readiness_data["open_fields"]
+        or "approval_criteria" in readiness_data["open_fields"]
+        else []
+    )
+
     return gated_result.model_copy(
-        update={"questions": [QuestionItem.model_validate(item) for item in tuned_questions]}
+        update={
+            "checklist": validated_checklist,
+            "questions": [
+                QuestionItem.model_validate({**item, "id": f"q_{idx}"})
+                for idx, item in enumerate(tuned_questions, start=1)
+            ],
+            "missing": [
+                MissingItem.model_validate({**item, "id": f"mis_{idx}"})
+                for idx, item in enumerate(prioritized_missing, start=1)
+            ],
+            "conflicts": conflicts,
+            "warnings": warnings,
+            "project_classification": ProjectClassification.model_validate(category_data),
+            "normalized_budget": (
+                NormalizedBudget.model_validate(budget_data) if budget_data is not None else None
+            ),
+            "normalized_timeline": (
+                NormalizedTimeline.model_validate(timeline_data) if timeline_data is not None else None
+            ),
+            "readiness": ReadinessAssessment.model_validate(readiness_data),
+            "suggestions": suggestions,
+        }
     )

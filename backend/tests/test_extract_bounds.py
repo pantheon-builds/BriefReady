@@ -10,10 +10,10 @@ import main
 from schemas import BriefResponse
 
 
-def _stub_fallback(original_request: str, _settings) -> BriefResponse:
+def _stub_fallback(original_request: str, _settings, **_kwargs) -> BriefResponse:
     from fallback import build_fallback_response
 
-    return build_fallback_response(original_request)
+    return build_fallback_response(original_request, messages=_kwargs.get("messages"))
 
 
 def test_extract_rejects_9_chars_and_strips_raw_input(caplog) -> None:
@@ -77,3 +77,37 @@ def test_extract_rejects_missing_or_extra_fields() -> None:
     )
     assert extra.status_code == 422
     assert "Valid request" not in extra.text
+
+
+def test_extract_supports_multi_message_input_with_stable_ids(monkeypatch) -> None:
+    monkeypatch.setattr(main, "extract_brief", _stub_fallback)
+    client = TestClient(main.app)
+
+    response = client.post(
+        "/api/extract",
+        json={
+            "messages": [
+                {"sender": "client", "text": "Need a website for our cafe."},
+                {"sender": "client", "text": "Budget is around ₹20k."},
+            ]
+        },
+    )
+    assert response.status_code == 200
+    parsed = BriefResponse.model_validate(response.json())
+    assert parsed.schema_version == "3.0"
+    assert [m.id for m in parsed.messages] == ["msg_1", "msg_2"]
+    assert "Budget is around ₹20k." in parsed.original_request
+
+
+def test_extract_rejects_duplicate_message_ids() -> None:
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/extract",
+        json={
+            "messages": [
+                {"id": "dup_1", "text": "Need a website soon."},
+                {"id": "dup_1", "text": "Actually budget is ₹15k."},
+            ]
+        },
+    )
+    assert response.status_code == 422

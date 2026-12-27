@@ -10,9 +10,15 @@ from fastapi.responses import JSONResponse
 
 from config import get_settings
 from llm_adapter import extract_brief
+from rate_limit import SlidingWindowRateLimiter
 from schemas import BriefResponse, ExtractRequest, HealthResponse
 
 settings = get_settings()
+_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=settings.rate_limit_requests,
+    window_seconds=settings.rate_limit_window_seconds,
+)
+_concurrency_semaphore = asyncio.Semaphore(settings.max_concurrent_extractions)
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -81,7 +87,42 @@ async def health() -> HealthResponse:
     return HealthResponse(status="ok")
 
 
+def _client_key(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",", 1)[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
 @app.post("/api/extract", response_model=BriefResponse)
-async def extract(payload: ExtractRequest) -> BriefResponse:
-    # Run blocking SDK call off the event loop so /health stays responsive with workers=1.
-    return await asyncio.to_thread(extract_brief, payload.request_text, settings)
+async def extract(payload: ExtractRequest, request: Request) -> BriefResponse | JSONResponse:
+    allowed, retry_after = _rate_limiter.allow(_client_key(request))
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+            content={"detail": "Too many extraction requests. Please wait a moment and retry."},
+        )
+
+    try:
+        await asyncio.wait_for(_concurrency_semaphore.acquire(), timeout=0.05)
+    except TimeoutError:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "2"},
+            content={"detail": "Extraction service is busy. Please retry in a moment."},
+        )
+
+    try:
+        # Run blocking SDK call off the event loop so /health stays responsive with workers=1.
+        messages = payload.resolved_messages()
+        combined = payload.combined_text()
+        return await asyncio.to_thread(
+            extract_brief,
+            combined,
+            settings,
+            messages=messages,
+            rubric_override=payload.rubric_override,
+        )
+    finally:
+        _concurrency_semaphore.release()

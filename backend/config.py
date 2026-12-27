@@ -33,6 +33,11 @@ class Settings(BaseModel):
     llm_retry_backoff_seconds: float = Field(default=0.5, ge=0.0)
     llm_retry_timeout_seconds: float = Field(default=6.0, gt=0.0)
 
+    # Single-worker request protection (returns HTTP 429 when exceeded).
+    rate_limit_requests: int = Field(default=20, ge=1)
+    rate_limit_window_seconds: int = Field(default=60, ge=1)
+    max_concurrent_extractions: int = Field(default=4, ge=1)
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -53,5 +58,8 @@ def get_settings() -> Settings:
         llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
         llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "0.5")),
         llm_retry_timeout_seconds=float(os.getenv("LLM_RETRY_TIMEOUT_SECONDS", "6.0")),
+        rate_limit_requests=int(os.getenv("RATE_LIMIT_REQUESTS", "20")),
+        rate_limit_window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")),
+        max_concurrent_extractions=int(os.getenv("MAX_CONCURRENT_EXTRACTIONS", "4")),
     )
 
