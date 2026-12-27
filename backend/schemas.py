@@ -28,6 +28,16 @@ class ClientMessage(_StrictModel):
     text: str
     timestamp: str | None = Field(default=None, max_length=64)
 
+    @model_validator(mode="after")
+    def validate_non_blank(self) -> "ClientMessage":
+        if self.id is not None and not self.id.strip():
+            raise ValueError("message id must not be blank.")
+        if not self.sender.strip():
+            raise ValueError("message sender must not be blank.")
+        if not self.text.strip():
+            raise ValueError("message text must not be blank.")
+        return self
+
 
 class ExtractRequest(_StrictModel):
     request_text: str | None = None
@@ -38,6 +48,8 @@ class ExtractRequest(_StrictModel):
     def validate_input(self) -> "ExtractRequest":
         if self.request_text is None and self.messages is None:
             raise ValueError("Provide either request_text or messages.")
+        if self.request_text is not None and self.messages is not None:
+            raise ValueError("Provide either request_text or messages, not both.")
 
         if self.messages is not None:
             if len(self.messages) == 0:

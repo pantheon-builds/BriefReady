@@ -81,6 +81,31 @@ def test_no_false_positive_when_statements_agree() -> None:
     assert detect_conflicts(msgs) == []
 
 
+def test_single_budget_range_and_mixed_clause_and_non_deadline_no_false_positives() -> None:
+    # Single stated budget range is not a conflict.
+    assert detect_conflicts([ClientMessage(id="msg_1", text="Budget is ₹15k to ₹20k.")]) == []
+    # Negation attached to 'login' must not flip 'blog' to excluded.
+    assert (
+        detect_conflicts(
+            [
+                ClientMessage(id="msg_1", text="Add a blog please."),
+                ClientMessage(id="msg_2", text="Add a blog, no login needed."),
+            ]
+        )
+        == []
+    )
+    # Non-deadline duration ('5 days of vacation') must not conflict with delivery timeline.
+    assert (
+        detect_conflicts(
+            [
+                ClientMessage(id="msg_1", text="We need a website in 2 weeks."),
+                ClientMessage(id="msg_2", text="Our team has 5 days of vacation."),
+            ]
+        )
+        == []
+    )
+
+
 def test_checklist_links_confirmed_and_downgrades_unlinked() -> None:
     confirmed = [
         ConfirmedItem(id="req_1", text="Add a contact form", quote="contact form"),

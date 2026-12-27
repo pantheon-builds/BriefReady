@@ -12,12 +12,18 @@ _CORRECTION_RE = re.compile(
     r"change(?:d)?\s+(?:it\s+)?to|rather than|no longer|nahi|wait,)\b"
 )
 
+# Match a single budget or a stated range ("₹15k to ₹20k") as one entry to avoid false conflicts.
 _BUDGET_RE = re.compile(
     r"(?i)(?:₹|rs\.?\s*|inr\s*)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?"
+    r"(?:\s*(?:-|–|to)\s*(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?)?"
     r"|(?<![\w])(\d[\d,]*(?:\.\d+)?)\s*(?:inr|rupees)\b"
 )
 
-_TIMELINE_DURATION_RE = re.compile(r"(?i)\b(\d+)\s*(day|days|week|weeks|month|months)\b")
+_TIMELINE_DURATION_RE = re.compile(
+    r"(?i)\b(?:in|within|deadline(?:\s+is)?|deliver(?:y|ed)?(?:\s+in)?|"
+    r"launch(?:\s+in)?|turnaround(?:\s+of)?|takes?)\s+"
+    r"(\d+)\s*(day|days|week|weeks|month|months)\b"
+)
 _TIMELINE_DATE_RE = re.compile(
     r"(?i)\b(?:by|before|until|deadline(?:\s+is)?)\s+"
     r"(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
@@ -42,9 +48,9 @@ _DELIVERABLE_TERMS = (
     "e-commerce",
     "newsletter",
 )
-_EXCLUDE_CLAUSE_RE = re.compile(
+_EXCLUDE_PREFIX_RE = re.compile(
     r"(?i)\b(?:don'?t need|do not need|don'?t want|do not want|no need for|"
-    r"not needed|exclude|skip|remove|drop|cancel|no)\b"
+    r"not needed|exclude|skip|remove|drop|cancel|without|no)\b"
 )
 
 
@@ -52,15 +58,37 @@ def _split_clauses(text: str) -> list[str]:
     return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
 
 
-def _budget_amount(match: re.Match[str]) -> float:
-    num_str = (match.group(1) or match.group(3)).replace(",", "")
-    value = float(num_str)
-    unit = (match.group(2) or "").casefold()
+def _scale_amount(num_str: str, unit_raw: str | None) -> float:
+    value = float(num_str.replace(",", ""))
+    unit = (unit_raw or "").casefold()
     if unit == "k":
         value *= 1000
     elif unit in {"lakh", "lakhs", "lac", "lacs"}:
         value *= 100000
     return value
+
+
+def _fmt_num(val: float) -> str:
+    return str(int(val)) if val.is_integer() else str(val)
+
+
+def _budget_norm(match: re.Match[str]) -> str:
+    if match.group(1):
+        low = _scale_amount(match.group(1), match.group(2))
+        if match.group(3):
+            high_unit = match.group(4) or match.group(2)
+            high = _scale_amount(match.group(3), high_unit)
+            return f"INR {_fmt_num(low)}-{_fmt_num(high)}"
+        return f"INR {_fmt_num(low)}"
+    val = _scale_amount(match.group(5), None)
+    return f"INR {_fmt_num(val)}"
+
+
+def _is_term_excluded(low_clause: str, match_start: int) -> bool:
+    """Check negation strictly in the local segment immediately preceding the deliverable term."""
+    prefix = low_clause[max(0, match_start - 32) : match_start]
+    local_segment = re.split(r"[,;]", prefix)[-1]
+    return bool(_EXCLUDE_PREFIX_RE.search(local_segment))
 
 
 def _build_conflict(
@@ -78,7 +106,6 @@ def _build_conflict(
     if len(distinct_values) < 2:
         return None
 
-    # Keep the first occurrence of the earliest value and the latest occurrence of the newest value.
     first = entries[0]
     latest = next(e for e in reversed(entries) if e[2] != first[2])
     pair = [first, latest]
@@ -127,9 +154,7 @@ def detect_conflicts(messages: list[ClientMessage]) -> list[ConflictItem]:
             is_corr = bool(_CORRECTION_RE.search(clause))
 
             for m in _BUDGET_RE.finditer(clause):
-                amt = _budget_amount(m)
-                norm = f"INR {int(amt) if amt.is_integer() else amt}"
-                budget_entries.append((msg_id, m.group(0), norm, is_corr))
+                budget_entries.append((msg_id, m.group(0), _budget_norm(m), is_corr))
 
             for m in _TIMELINE_DURATION_RE.finditer(clause):
                 num = m.group(1)
@@ -148,9 +173,10 @@ def detect_conflicts(messages: list[ClientMessage]) -> list[ConflictItem]:
                 scope_entries.append((msg_id, m.group(0), norm, is_corr))
 
             low_clause = clause.casefold()
-            is_excluded = bool(_EXCLUDE_CLAUSE_RE.search(clause))
             for term in _DELIVERABLE_TERMS:
-                if re.search(rf"\b{re.escape(term)}\b", low_clause):
+                term_match = re.search(rf"\b{re.escape(term)}\b", low_clause)
+                if term_match:
+                    is_excluded = _is_term_excluded(low_clause, term_match.start())
                     state = f"exclude:{term}" if is_excluded else f"include:{term}"
                     deliverable_map.setdefault(term, []).append((msg_id, clause, state, is_corr))
 

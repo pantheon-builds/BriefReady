@@ -111,3 +111,27 @@ def test_extract_rejects_duplicate_message_ids() -> None:
         },
     )
     assert response.status_code == 422
+
+
+def test_extract_rejects_both_inputs_and_blank_message_fields() -> None:
+    client = TestClient(main.app)
+    both = client.post(
+        "/api/extract",
+        json={
+            "request_text": "Hello world 123",
+            "messages": [{"text": "Different message here"}],
+        },
+    )
+    assert both.status_code == 422
+
+    blank_id = client.post(
+        "/api/extract",
+        json={"messages": [{"id": "   ", "text": "Valid message text here."}]},
+    )
+    assert blank_id.status_code == 422
+
+    blank_text = client.post(
+        "/api/extract",
+        json={"messages": [{"text": "   "}, {"text": "Valid message text here."}]},
+    )
+    assert blank_text.status_code == 422

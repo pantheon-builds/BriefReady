@@ -13,14 +13,23 @@ from schemas import (
 from spans import resolve_quote_span
 
 _EXCLUSION_RE = re.compile(
-    r"(?i)\b(?:don'?t need|do not need|don'?t want|do not want|not needed|exclude|skip|no need for)\b"
+    r"(?i)\b(?:don'?t need|do not need|don'?t want|do not want|not needed|exclude|skip|no need for|without)\b"
+    r"|\bno\s+[a-z]"
 )
 _TENTATIVE_RE = re.compile(
-    r"(?i)\b(?:maybe|perhaps|possibly|might|ideally|if possible|if time|agar time|shayad|"
+    r"(?i)\b(?:maybe|perhaps|possibly|might|could|ideally|if possible|if time|agar time|shayad|"
     r"hopefully|probably|try to|nice to have|optional|considering|thinking of|"
     r"around|approx|approximately|roughly|about|asap|soon|quickly|tbd|tbc|thoda)\b"
 )
-_AMBIGUOUS_DATE_RE = re.compile(r"\b\d{1,2}/\d{1,2}(?!\d|/\d{2,4})\b")
+_AMBIGUOUS_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?!\d|/\d{2,4}|\s*(?:aspect\s+)?ratio\b)")
+
+
+def _has_ambiguous_date(quote: str) -> bool:
+    for match in _AMBIGUOUS_DATE_RE.finditer(quote):
+        a, b = int(match.group(1)), int(match.group(2))
+        if 1 <= a <= 31 and 1 <= b <= 31 and (a <= 12 or b <= 12):
+            return True
+    return False
 
 
 def _classify_uncertainty(quote: str) -> str | None:
@@ -29,7 +38,7 @@ def _classify_uncertainty(quote: str) -> str | None:
         return "excluded_item"
     if _TENTATIVE_RE.search(quote):
         return "tentative_language"
-    if _AMBIGUOUS_DATE_RE.search(quote):
+    if _has_ambiguous_date(quote):
         return "ambiguous_date"
     return None
 

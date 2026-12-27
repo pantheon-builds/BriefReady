@@ -110,3 +110,21 @@ def test_gate_downgrades_tentative_approximate_excluded_and_ambiguous_date() -> 
     assert reasons == {"tentative_language", "ambiguous_date", "excluded_item"}
     # Provenance must be retained on every downgraded verbatim quote.
     assert all(u.quote_if_available is not None and u.span is not None for u in result.unclear)
+
+
+def test_gate_handles_no_exclusion_could_and_aspect_ratio() -> None:
+    text = "no mobile app, could add live chat, 16/9 aspect ratio"
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(text="No mobile app", quote="no mobile app"),
+            DraftConfirmedItem(text="Live chat", quote="could add live chat"),
+            DraftConfirmedItem(text="Video aspect ratio", quote="16/9 aspect ratio"),
+        ]
+    )
+    result = apply_evidence_gate(text, draft)
+    assert [c.quote for c in result.confirmed] == ["16/9 aspect ratio"]
+    by_quote = {u.quote_if_available: u.reason for u in result.unclear}
+    assert by_quote == {
+        "no mobile app": "excluded_item",
+        "could add live chat": "tentative_language",
+    }
