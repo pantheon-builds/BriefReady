@@ -107,7 +107,8 @@ def test_gate_downgrades_tentative_approximate_excluded_and_ambiguous_date() -> 
     assert [c.quote for c in result.confirmed] == ["a contact form"]
     assert result.confirmed[0].span is not None
     reasons = {u.reason for u in result.unclear}
-    assert reasons == {"tentative_language", "ambiguous_date", "excluded_item"}
+    assert reasons == {"UNCERTAINTY_IN_SOURCE_CLAUSE", "ambiguous_date"}
+    assert [b.reason for b in result.blocked_claims] == ["NEGATION_IN_SOURCE_CLAUSE"]
     # Provenance must be retained on every downgraded verbatim quote.
     assert all(u.quote_if_available is not None and u.span is not None for u in result.unclear)
 
@@ -123,8 +124,6 @@ def test_gate_handles_no_exclusion_could_and_aspect_ratio() -> None:
     )
     result = apply_evidence_gate(text, draft)
     assert [c.quote for c in result.confirmed] == ["16/9 aspect ratio"]
+    assert [b.reason for b in result.blocked_claims] == ["NEGATION_IN_SOURCE_CLAUSE"]
     by_quote = {u.quote_if_available: u.reason for u in result.unclear}
-    assert by_quote == {
-        "no mobile app": "excluded_item",
-        "could add live chat": "tentative_language",
-    }
+    assert by_quote == {"could add live chat": "UNCERTAINTY_IN_SOURCE_CLAUSE"}

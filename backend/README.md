@@ -7,18 +7,19 @@ Stateless FastAPI service for **BriefReady** (Team Pantheon, CodeUnited India 20
 - **Interactive docs:** https://api-production-91acde54.up.railway.app/docs
 
 ## Structure
-- `main.py` — FastAPI app, CORS, metadata-only logging middleware, `422` input stripping, per-client rate limit + concurrency semaphore (`429` + `Retry-After`), `GET /health`, and `POST /api/extract`
-- `config.py` — Environment settings via `python-dotenv` + Pydantic
-- `schemas.py` — Strict Pydantic v2 `schema_version="3.0"` models (backward-compatible with Round 2)
+- `main.py` — FastAPI app, `create_app()`, CORS, metadata-only logging middleware, `422` input stripping, `X-Real-IP` sliding-window rate limiter + concurrency semaphore (`429 RATE_LIMITED` + `Retry-After`), `500 INTERNAL_ERROR`, production Swagger/OpenAPI disablement (`APP_ENV=production` / `ENVIRONMENT=production`), `GET /health`, `POST /api/parse-whatsapp`, `POST /api/parse-whatsapp-zip`, and `POST /api/extract`
+- `whatsapp_parser.py` — Zero-dependency speaker-preserving WhatsApp parser (no `whatstk`/GPL): Unicode normalization, dual iOS/Android headers, system-notice reset, whole-file DMY/MDY disambiguation, role assignment (`m001`, `m002`, …), and safe `.zip` extractor (`15 MB` cap, skips `__MACOSX/`, blocks traversal)
+- `config.py` — Environment settings via `python-dotenv` + Pydantic (`APP_ENV` / `ENVIRONMENT` alias, per-IP minute/daily + global daily caps)
+- `schemas.py` — Strict Pydantic v2 `schema_version="3.0"` models (backward-compatible with Round 2) with additive `project_title`, `client_name`, `blocked_claims`, `gate_stats`, `superseded_by`, `speaker`, and flat Layer 0 draft metadata
 - `spans.py` — Pure-Python exact source spans (`message_id`, end-exclusive Python `start`/`end`, JS UTF-16 `utf16_start`/`utf16_end`, duplicate occurrence tracking)
-- `evidence_gate.py` — Verifies verbatim quotes, attaches `SourceSpan`s, downgrades unmatched/tentative/approximate/excluded/ambiguous-date claims to `Unclear` while keeping source provenance
-- `conflicts.py` — Deterministic contradiction & explicit-correction detector (`budget`, `timeline`, `scope`, `deliverables`)
+- `evidence_gate.py` — 7-step deterministic Layer 1 gate (`<15ms`, zero extra deps): blocks unquoted/short/unmatched/negated/ungrounded-currency/ungrounded-date claims into `blocked_claims`, downgrades freelancer-only & EN/Hinglish uncertain claims to `Unclear` with provenance, enforces anti-generic `project_title` fallback, computes dynamic `gate_stats`, and flags gray-zone claims (`needs_judge=True`)
+- `conflicts.py` — Deterministic contradiction & explicit-correction detector (`budget`, `timeline`, `scope`, `deliverables`, Hinglish revision cues `ab`/`kar do`/`rakhna`, explicit `superseded_by` ID)
 - `checklist_validator.py` — Links `confirmed` checklist tasks to verified `req_*` IDs; downgrades unlinked `confirmed` tasks to `to_be_confirmed`
-- `rate_limit.py` — In-memory sliding-window rate limiter for single-worker deployment
-- `llm_adapter.py` — Gemini extraction boundary (`12s` primary, max `1` retry on transient network/`429`/`5xx`, `0.5s` backoff, `6s` client cap / `>=10s` server deadline, SDK retries disabled, truncation rejected)
-- `ai_ml/` — Per-request nonce guard, 17-rule extraction prompt, deterministic project classification/normalization/readiness rubrics (capped at `69` while blockers remain), question tuning, and 37-case offline safety evaluator
-- `fallback.py` — Deterministic, schema-valid fallback with zero `Confirmed` claims (`readiness.score=0`)
-- `tests/` — Offline pytest suite (`69` tests across backend + `ai_ml/`)
+- `rate_limit.py` — Zero-Redis in-memory `collections.deque` sliding-window limiter (`10/min`, `60/day` per IP, `500/day` global cap) for single-worker deployment
+- `llm_adapter.py` — Gemini extraction boundary (`12s` primary, max `1` retry on transient network/`429`/`5xx`, `0.5s` backoff, `6s` client cap / `>=10s` server deadline, SDK retries disabled, truncation rejected) wired to Layer 1 + Layer 2 judge
+- `ai_ml/` — Per-request nonce guard, 18-rule Layer 0 extraction prompt, batched Layer 2 gray-zone Gemini judge (`judge.py`), deterministic project classification/normalization/readiness rubrics (capped at `69` while blockers remain), question tuning, and 37-case offline safety evaluator
+- `fallback.py` — Deterministic, schema-valid fallback with zero `Confirmed` claims (`readiness.score=0`, dynamic `gate_stats`)
+- `tests/` — Offline pytest suite (`96` tests across backend + `ai_ml/`, including all 10 mandatory EN + Hinglish adversarial regression cases)
 
 ## Local Setup & Tests
 ```bash
@@ -56,13 +57,19 @@ POST /api/extract
 }
 ```
 
-Key additive Round 3 response fields: `schema_version`, `messages`, `id`/`span` on verified items, `linked_requirement_ids` on checklist items, `conflicts`, `warnings`, `project_classification`, `normalized_budget`, `normalized_timeline`, `readiness`, and `suggestions`.
+Key additive Round 3 response fields: `schema_version`, `project_title`, `client_name`, `messages`, `id`/`span`/`source_msg_ids`/`reason_codes` on verified items, `blocked_claims`, `gate_stats`, `linked_requirement_ids` on checklist items, `conflicts` (incl. `superseded_by`), `warnings`, `project_classification`, `normalized_budget`, `normalized_timeline`, `readiness`, and `suggestions`.
+
+### WhatsApp Parsing Endpoints (Zero LLM Cost)
+- `POST /api/parse-whatsapp` — JSON `{ "text": "...", "user_sender_name": "Anand" }` → returns `date_order`, `dropped_system_lines`, and role-tagged `messages` (`m001`, `m002`, …).
+- `POST /api/parse-whatsapp-zip` — Raw `.zip` bytes (max `15 MB` extracted text; skips `__MACOSX/`, blocks traversal) with optional `?user_sender_name=` query parameter.
+- `POST /api/extract` also auto-parses WhatsApp exports pasted directly into `request_text`.
 
 ## Environment Variables
 See `.env.example`. Never commit `.env` or API keys.
 
 | Variable | Default | Notes |
 |---|---|---|
+| `APP_ENV` / `ENVIRONMENT` | `development` | Set to `production` to disable `/docs`, `/redoc`, and `/openapi.json` |
 | `CORS_ORIGINS` | `http://localhost:3000` | Production: `https://briefready-wheat-nine.vercel.app,http://localhost:3000` |
 | `GEMINI_API_KEY` | *(empty)* | Set in host secrets; empty returns safe fallback |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Verified live via `response_json_schema` |
@@ -73,9 +80,11 @@ See `.env.example`. Never commit `.env` or API keys.
 | `LLM_MAX_RETRIES` | `1` | Transient errors only (`429`, `5xx`, timeout, network) |
 | `LLM_RETRY_BACKOFF_SECONDS` | `0.5` | Delay before retry (bounded `Retry-After` respected) |
 | `LLM_RETRY_TIMEOUT_SECONDS` | `6.0` | Client-side retry cap (server deadline kept `>=10s`) |
-| `RATE_LIMIT_REQUESTS` | `20` | Max `/api/extract` calls per client per window |
-| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding-window duration |
-| `MAX_CONCURRENT_EXTRACTIONS` | `4` | Max simultaneous Gemini calls (`429` when saturated) |
+| `RATE_LIMIT_REQUESTS` | `10` | Max calls per IP (`X-Real-IP`) per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Short sliding-window duration |
+| `RATE_LIMIT_DAILY_PER_IP` | `60` | Max calls per IP per 24h |
+| `RATE_LIMIT_GLOBAL_DAILY` | `500` | Global daily cap across all IPs |
+| `MAX_CONCURRENT_EXTRACTIONS` | `4` | Max simultaneous Gemini calls (`429 RATE_LIMITED` when saturated) |
 
 ## Railway Deployment & Rollback
 - **Root directory:** `backend`

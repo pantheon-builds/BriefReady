@@ -73,7 +73,10 @@ def test_primary_success_with_bad_quote_is_downgraded_by_gate() -> None:
 
     assert result.status == "partial"
     assert result.confirmed == []
-    assert result.unclear[0].quote_if_available is None
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].reason == "UNMATCHED_QUOTE"
+    assert result.gate_stats is not None
+    assert result.gate_stats.blocked_claims_count == 1
 
 
 def test_transient_429_retries_once_with_backoff_and_cap() -> None:

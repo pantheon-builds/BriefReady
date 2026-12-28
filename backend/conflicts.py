@@ -9,7 +9,7 @@ from spans import resolve_quote_span
 
 _CORRECTION_RE = re.compile(
     r"(?i)\b(?:actually|instead|sorry|correction|updated?|revised|make it|"
-    r"change(?:d)?\s+(?:it\s+)?to|rather than|no longer|nahi|wait,)\b"
+    r"change(?:d)?\s+(?:it\s+)?to|rather than|no longer|nahi|wait,|ab|kar do|rakhna)\b"
 )
 
 # Match a single budget or a stated range ("₹15k to ₹20k") as one entry to avoid false conflicts.
@@ -130,6 +130,7 @@ def _build_conflict(
             summary=f"{summary_prefix}: '{first[2]}' superseded by '{latest[2]}'.",
             superseded_statement_index=0,
             current_statement_index=1,
+            superseded_by=latest[0],
         )
     return ConflictItem(
         id=conflict_id,

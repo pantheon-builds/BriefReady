@@ -10,6 +10,7 @@ from google import genai
 from google.genai import errors, types
 from pydantic import ValidationError
 
+from ai_ml.judge import JudgeCaller, apply_layer2_judge
 from ai_ml.nonce_guard import guard_client_message
 from ai_ml.prompt import SYSTEM_INSTRUCTION, build_user_prompt
 from ai_ml.quality import (
@@ -196,6 +197,7 @@ def extract_brief(
     messages: list[ClientMessage] | None = None,
     rubric_override: ProjectCategory | None = None,
     caller: LLMCaller | None = None,
+    judge_caller: JudgeCaller | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> BriefResponse:
     """Draft with the LLM, verify with the pure-Python evidence gate, or return a safe fallback."""
@@ -279,6 +281,12 @@ def extract_brief(
             original_request=original_request,
             messages=resolved_messages,
             message=last_message,
+        )
+
+    # Layer 2 judge runs only for live calls (caller is None) or explicitly injected judge_caller.
+    if caller is None or judge_caller is not None:
+        gated_result = apply_layer2_judge(
+            gated_result, settings, judge_caller=judge_caller
         )
 
     payload = gated_result.model_dump()

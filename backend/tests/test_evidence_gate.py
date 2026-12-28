@@ -5,14 +5,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from evidence_gate import apply_evidence_gate
 from schemas import (
-    ConfirmedItem,
     DraftChecklistItem,
     DraftConfirmedItem,
     DraftMissingItem,
     DraftQuestionItem,
     DraftUnclearItem,
     LLMDraft,
-    UnclearItem,
 )
 
 DEMO_REQUEST = (
@@ -42,9 +40,13 @@ def test_exact_quotes_pass_as_confirmed() -> None:
     assert result.confirmed[0].quote == "a contact form"
     assert result.confirmed[0].span is not None
     assert len(result.unclear) == 1
-    assert result.unclear[0].reason == "tentative_language"
+    assert result.unclear[0].reason == "UNCERTAINTY_IN_SOURCE_CLAUSE"
     assert result.unclear[0].quote_if_available == "website quickly for our brand"
     assert result.unclear[0].span is not None
+    assert result.gate_stats is not None
+    assert result.gate_stats.confirmed_verified_count == 1
+    assert result.gate_stats.ungrounded_confirmed_count == 0
+    assert result.gate_stats.blocked_claims_count == 0
 
 
 def test_missing_or_hallucinated_quote_is_downgraded() -> None:
@@ -56,19 +58,16 @@ def test_missing_or_hallucinated_quote_is_downgraded() -> None:
     result = apply_evidence_gate(DEMO_REQUEST, draft)
 
     assert result.status == "partial"
-    assert "1 unverified claim was moved to Unclear" in (result.message or "")
+    assert "1 ungrounded claim was blocked" in (result.message or "")
     assert result.confirmed == []
-    assert result.unclear == [
-        UnclearItem(
-            id="unc_1",
-            text="Add Razorpay payments",
-            quote_if_available=None,
-            reason="unmatched_quote",
-        )
-    ]
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].reason == "UNMATCHED_QUOTE"
+    assert result.blocked_claims[0].claim == "Add Razorpay payments"
+    assert result.gate_stats is not None
+    assert result.gate_stats.blocked_claims_count == 1
 
 
-def test_altered_case_or_wording_is_downgraded() -> None:
+def test_altered_wording_is_blocked_while_case_only_fuzzy_match_keeps_span() -> None:
     draft = LLMDraft(
         confirmed=[
             DraftConfirmedItem(text="Contact form", quote="A Contact Form"),
@@ -78,10 +77,13 @@ def test_altered_case_or_wording_is_downgraded() -> None:
     result = apply_evidence_gate(DEMO_REQUEST, draft)
 
     assert result.status == "partial"
-    assert "2 unverified claims were moved to Unclear" in (result.message or "")
-    assert result.confirmed == []
-    assert len(result.unclear) == 2
-    assert all(item.quote_if_available is None for item in result.unclear)
+    assert [c.text for c in result.confirmed] == ["Contact form"]
+    s0 = result.confirmed[0].span
+    assert s0 is not None
+    assert DEMO_REQUEST[s0.start : s0.end].casefold() == "a contact form"
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].claim == "Modern site"
+    assert result.blocked_claims[0].reason == "UNMATCHED_QUOTE"
 
 
 def test_whitespace_only_quote_is_downgraded_even_if_present() -> None:
@@ -91,14 +93,8 @@ def test_whitespace_only_quote_is_downgraded_even_if_present() -> None:
 
     assert result.status == "partial"
     assert result.confirmed == []
-    assert result.unclear == [
-        UnclearItem(
-            id="unc_1",
-            text="Brand site",
-            quote_if_available=None,
-            reason="unmatched_quote",
-        )
-    ]
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].reason == "MISSING_SOURCE_QUOTE"
 
 
 def test_empty_quote_bypassing_schema_is_still_blocked() -> None:
@@ -114,14 +110,8 @@ def test_empty_quote_bypassing_schema_is_still_blocked() -> None:
 
     assert result.status == "partial"
     assert result.confirmed == []
-    assert result.unclear == [
-        UnclearItem(
-            id="unc_1",
-            text="Unquoted claim",
-            quote_if_available=None,
-            reason="unmatched_quote",
-        )
-    ]
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].reason == "MISSING_SOURCE_QUOTE"
 
 
 def test_mixed_batch_keeps_valid_and_downgrades_invalid() -> None:
@@ -134,23 +124,14 @@ def test_mixed_batch_keeps_valid_and_downgrades_invalid() -> None:
     result = apply_evidence_gate(DEMO_REQUEST, draft)
 
     assert result.status == "partial"
-    assert result.confirmed == [
-        ConfirmedItem(
-            id="req_1",
-            text="Contact form",
-            quote="contact form",
-            span=result.confirmed[0].span,
-        )
-    ]
+    assert [c.quote for c in result.confirmed] == ["contact form"]
     assert result.confirmed[0].span is not None
-    assert result.unclear == [
-        UnclearItem(
-            id="unc_1",
-            text="Includes blog",
-            quote_if_available=None,
-            reason="unmatched_quote",
-        )
-    ]
+    assert len(result.blocked_claims) == 1
+    assert result.blocked_claims[0].claim == "Includes blog"
+    assert result.blocked_claims[0].reason == "UNMATCHED_QUOTE"
+    assert result.gate_stats is not None
+    assert result.gate_stats.confirmed_verified_count == 1
+    assert result.gate_stats.blocked_claims_count == 1
 
 
 def test_unclear_invalid_quote_is_stripped_while_valid_quote_stays() -> None:
@@ -190,7 +171,7 @@ def test_hinglish_and_rupee_symbol_exact_quotes_pass() -> None:
         "website banwani hai apne streetwear brand ke liye"
     ]
     assert result.confirmed[0].span is not None
-    assert result.unclear[0].reason == "tentative_language"
+    assert result.unclear[0].reason == "UNCERTAINTY_IN_SOURCE_CLAUSE"
     assert result.unclear[0].quote_if_available == "Budget around ₹18k hai"
     assert result.unclear[0].span is not None
 
@@ -210,3 +191,176 @@ def test_non_quote_sections_are_preserved_with_stable_ids() -> None:
     assert result.checklist[0].id == "chk_1"
     assert result.questions[0].question == "How many pages do you need?"
     assert result.questions[0].id == "q_1"
+
+
+# --- Mandatory 10-Case Adversarial English + Hinglish Regression Suite ---
+
+
+def test_audit_negated_mobile_app() -> None:
+    src = "need website. NOT a mobile app."
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text="Build mobile app", quote="mobile app")])
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    assert result.blocked_claims[0].reason == "NEGATION_IN_SOURCE_CLAUSE"
+
+
+def test_audit_fabricated_budget_5l() -> None:
+    src = "budget is not decided yet."
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Budget Rs 5,00,000",
+                quote="budget is not decided yet",
+                claim_type="budget",
+            )
+        ]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    assert result.unclear or result.blocked_claims
+    # With no uncertainty keywords, explicit "5,00,000" must also be caught directly.
+    src2 = "client wants a gym website with trainer profiles."
+    draft2 = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Budget Rs 5,00,000",
+                quote="gym website with trainer profiles",
+                claim_type="budget",
+            )
+        ]
+    )
+    result2 = apply_evidence_gate(src2, draft2)
+    assert result2.confirmed == []
+    assert result2.blocked_claims[0].reason == "UNGROUNDED_CURRENCY_OR_NUMBER"
+
+
+def test_audit_fabricated_date_char() -> None:
+    src = "We need a portfolio website for our design studio."
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Deadline is 1 January",
+                quote="a",
+                claim_type="timeline",
+            )
+        ]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    codes = set(result.blocked_claims[0].reason_codes)
+    assert "QUOTE_TOO_SHORT" in codes
+    assert "UNGROUNDED_DATE" in codes
+
+
+def test_hinglish_negation_mat() -> None:
+    src = "payment gateway mat lagao, sirf contact form chahiye."
+    draft = LLMDraft(
+        confirmed=[DraftConfirmedItem(text="Include payment gateway", quote="payment gateway")]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    assert result.blocked_claims[0].reason == "NEGATION_IN_SOURCE_CLAUSE"
+
+
+def test_hinglish_uncertainty_budget() -> None:
+    src = "budget abhi fix nahi, shayad 30k"
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(text="Approved ₹30,000", quote="abhi fix nahi, shayad 30k")
+        ]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    assert result.unclear[0].reason == "UNCERTAINTY_IN_SOURCE_CLAUSE"
+
+
+def test_indian_currency_pass() -> None:
+    src = "max budget 1.5L hai for the responsive website"
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Max budget Rs 1,50,000",
+                quote="max budget 1.5L hai",
+                claim_type="budget",
+            )
+        ]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert len(result.confirmed) == 1
+    assert result.blocked_claims == []
+    assert result.gate_stats is not None
+    assert result.gate_stats.confirmed_verified_count == 1
+    assert result.gate_stats.ungrounded_confirmed_count == 0
+
+
+def test_unquoted_checklist_blocked() -> None:
+    from checklist_validator import validate_checklist
+    from schemas import ChecklistItem
+
+    src = "need portfolio site with contact form"
+    unquoted = DraftConfirmedItem.model_construct(text="SEO included", quote="")
+    draft = LLMDraft.model_construct(
+        confirmed=[unquoted],
+        unclear=[],
+        missing=[],
+        checklist=[],
+        questions=[],
+    )
+    result = apply_evidence_gate(src, draft)
+    assert result.confirmed == []
+    assert result.blocked_claims[0].reason == "MISSING_SOURCE_QUOTE"
+
+    # Unbacked confirmed checklist default must also be downgraded.
+    items, _warnings = validate_checklist(
+        [ChecklistItem(id="chk_1", text="SEO included", status="confirmed")],
+        result.confirmed,
+    )
+    assert items[0].status == "to_be_confirmed"
+
+
+def test_freelancer_only_downgraded() -> None:
+    from schemas import ClientMessage
+
+    msgs = [
+        ClientMessage(id="m001", sender="freelancer", speaker="Me", text="cost ₹15,000 for 5 pages"),
+        ClientMessage(id="m002", sender="client", speaker="Rahul", text="Let me check with my partner"),
+    ]
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Approved cost ₹15,000",
+                quote="cost ₹15,000 for 5 pages",
+                source_msg_ids=["m001"],
+            )
+        ]
+    )
+    result = apply_evidence_gate("\n".join(m.text for m in msgs), draft, messages=msgs)
+    assert result.confirmed == []
+    assert result.unclear[0].reason == "FREELANCER_ONLY_ASSERTION"
+
+
+def test_budget_contradiction() -> None:
+    from conflicts import detect_conflicts
+    from schemas import ClientMessage
+
+    msgs = [
+        ClientMessage(id="m001", sender="client", speaker="Rahul", text="budget is ₹20k"),
+        ClientMessage(id="m002", sender="client", speaker="Rahul", text="actually make it ₹15k"),
+    ]
+    conflicts = detect_conflicts(msgs)
+    assert len(conflicts) == 1
+    assert conflicts[0].topic == "budget"
+    assert conflicts[0].status == "superseded"
+    assert conflicts[0].superseded_by == "m002"
+
+
+def test_ios_unicode_and_provenance() -> None:
+    from whatsapp_parser import parse_whatsapp_chat
+
+    raw = "\u200e[20/12/2026, 9:41\u202fAM] Rahul: Need a gym website for ₹18k"
+    parsed = parse_whatsapp_chat(raw)
+    assert parsed.date_order == "DMY"
+    assert parsed.messages[0].speaker == "Rahul"
+    assert parsed.messages[0].role == "client"
+    assert parsed.messages[0].timestamp == "2026-12-20 9:41 AM"
+    assert parsed.messages[0].id == "m001"

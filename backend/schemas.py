@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from whatsapp_parser import is_whatsapp_export, parse_whatsapp_chat
+
 ChecklistStatus = Literal["confirmed", "unclear", "to_be_confirmed"]
 QuestionPriority = Literal["blocker", "high", "medium", "low"]
 ResponseStatus = Literal["ok", "partial", "fallback"]
@@ -9,6 +11,9 @@ ProjectCategory = Literal["web", "mobile", "branding", "saas", "unknown"]
 ConflictTopic = Literal["budget", "timeline", "scope", "deliverables"]
 ConflictKind = Literal["contradiction", "correction"]
 ConflictStatus = Literal["unresolved", "superseded"]
+ClaimType = Literal["scope", "budget", "timeline", "deliverable", "exclusion", "constraint"]
+SpeakerRole = Literal["client", "freelancer", "both", "system"]
+Polarity = Literal["positive", "negative", "uncertain"]
 
 SCHEMA_VERSION = "3.0"
 MIN_REQUEST_CHARS = 10
@@ -25,6 +30,7 @@ class ClientMessage(_StrictModel):
 
     id: str | None = Field(default=None, min_length=1, max_length=64)
     sender: str = Field(default="client", min_length=1, max_length=64)
+    speaker: str | None = Field(default=None, max_length=64)
     text: str
     timestamp: str | None = Field(default=None, max_length=64)
 
@@ -43,6 +49,7 @@ class ExtractRequest(_StrictModel):
     request_text: str | None = None
     messages: list[ClientMessage] | None = None
     rubric_override: ProjectCategory | None = None
+    user_sender_name: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def validate_input(self) -> "ExtractRequest":
@@ -77,13 +84,26 @@ class ExtractRequest(_StrictModel):
         return self
 
     def resolved_messages(self) -> list[ClientMessage]:
-        """Return ordered messages with stable deterministic IDs (msg_1, msg_2, ...)."""
+        """Return ordered messages with stable IDs (auto-parsing WhatsApp exports)."""
         if self.messages is not None:
             return [
                 msg.model_copy(update={"id": msg.id or f"msg_{idx}"})
                 for idx, msg in enumerate(self.messages, start=1)
             ]
         assert self.request_text is not None
+        if is_whatsapp_export(self.request_text):
+            parsed = parse_whatsapp_chat(self.request_text, user_sender_name=self.user_sender_name)
+            if parsed.messages:
+                return [
+                    ClientMessage(
+                        id=msg.id,
+                        sender=msg.role,
+                        speaker=msg.speaker,
+                        timestamp=msg.timestamp,
+                        text=msg.text,
+                    )
+                    for msg in parsed.messages
+                ]
         return [ClientMessage(id="msg_1", sender="client", text=self.request_text)]
 
     def combined_text(self) -> str:
@@ -122,6 +142,21 @@ class ConflictItem(_StrictModel):
     summary: str = Field(min_length=1)
     current_statement_index: int | None = None
     superseded_statement_index: int | None = None
+    superseded_by: str | None = None
+
+
+class BlockedClaim(_StrictModel):
+    id: str = Field(min_length=1)
+    claim: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    reason_codes: list[str] = Field(default_factory=list)
+    source_msg_ids: list[str] = Field(default_factory=list)
+
+
+class GateStats(_StrictModel):
+    confirmed_verified_count: int = Field(ge=0)
+    ungrounded_confirmed_count: int = Field(ge=0)
+    blocked_claims_count: int = Field(ge=0)
 
 
 class ProjectClassification(_StrictModel):
@@ -163,11 +198,21 @@ class ReadinessAssessment(_StrictModel):
 class DraftConfirmedItem(_StrictModel):
     text: str = Field(min_length=1)
     quote: str = Field(min_length=1)
+    claim_type: ClaimType | None = None
+    source_msg_ids: list[str] = Field(default_factory=list)
+    speaker_role: SpeakerRole | None = None
+    polarity: Polarity | None = None
+    normalized_value: str | None = None
 
 
 class DraftUnclearItem(_StrictModel):
     text: str = Field(min_length=1)
     quote_if_available: str | None = None
+    claim_type: ClaimType | None = None
+    source_msg_ids: list[str] = Field(default_factory=list)
+    speaker_role: SpeakerRole | None = None
+    polarity: Polarity | None = None
+    normalized_value: str | None = None
 
 
 class DraftMissingItem(_StrictModel):
@@ -185,8 +230,10 @@ class DraftQuestionItem(_StrictModel):
 
 
 class LLMDraft(_StrictModel):
-    """Untrusted candidate structure returned by the LLM before the evidence gate."""
+    """Untrusted Layer 0 flat candidate structure returned by Gemini before evidence gating."""
 
+    project_title: str | None = None
+    client_name: str | None = None
     confirmed: list[DraftConfirmedItem] = Field(default_factory=list)
     unclear: list[DraftUnclearItem] = Field(default_factory=list)
     missing: list[DraftMissingItem] = Field(default_factory=list)
@@ -202,6 +249,14 @@ class ConfirmedItem(_StrictModel):
     text: str = Field(min_length=1)
     quote: str = Field(min_length=1)
     span: SourceSpan | None = None
+    source_msg_ids: list[str] = Field(default_factory=list)
+    claim_type: ClaimType | None = None
+    speaker_role: SpeakerRole | None = None
+    polarity: Polarity | None = None
+    normalized_value: str | None = None
+    reason_codes: list[str] = Field(default_factory=list)
+    low_token_overlap: bool = False
+    needs_judge: bool = False
 
 
 class UnclearItem(_StrictModel):
@@ -210,6 +265,11 @@ class UnclearItem(_StrictModel):
     quote_if_available: str | None = None
     span: SourceSpan | None = None
     reason: str | None = None
+    source_msg_ids: list[str] = Field(default_factory=list)
+    claim_type: ClaimType | None = None
+    speaker_role: SpeakerRole | None = None
+    polarity: Polarity | None = None
+    reason_codes: list[str] = Field(default_factory=list)
 
 
 class MissingItem(_StrictModel):
@@ -232,6 +292,8 @@ class QuestionItem(_StrictModel):
 
 class BriefResponse(_StrictModel):
     schema_version: str = SCHEMA_VERSION
+    project_title: str | None = None
+    client_name: str | None = None
     original_request: str
     messages: list[ClientMessage] = Field(default_factory=list)
     confirmed: list[ConfirmedItem] = Field(default_factory=list)
@@ -240,6 +302,8 @@ class BriefResponse(_StrictModel):
     checklist: list[ChecklistItem] = Field(default_factory=list)
     questions: list[QuestionItem] = Field(default_factory=list)
     conflicts: list[ConflictItem] = Field(default_factory=list)
+    blocked_claims: list[BlockedClaim] = Field(default_factory=list)
+    gate_stats: GateStats | None = None
     warnings: list[str] = Field(default_factory=list)
     status: ResponseStatus
     message: str | None = None
@@ -248,6 +312,17 @@ class BriefResponse(_StrictModel):
     normalized_timeline: NormalizedTimeline | None = None
     readiness: ReadinessAssessment | None = None
     suggestions: list[str] = Field(default_factory=list)
+
+
+class ParseWhatsAppRequest(_StrictModel):
+    text: str = Field(min_length=1, max_length=200_000)
+    user_sender_name: str | None = Field(default=None, max_length=64)
+
+
+class ParseWhatsAppResponse(_StrictModel):
+    date_order: Literal["DMY", "MDY"]
+    messages: list[ClientMessage]
+    dropped_system_lines: int = Field(ge=0)
 
 
 class HealthResponse(_StrictModel):

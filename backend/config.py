@@ -33,10 +33,16 @@ class Settings(BaseModel):
     llm_retry_backoff_seconds: float = Field(default=0.5, ge=0.0)
     llm_retry_timeout_seconds: float = Field(default=6.0, gt=0.0)
 
-    # Single-worker request protection (returns HTTP 429 when exceeded).
-    rate_limit_requests: int = Field(default=20, ge=1)
+    # Single-worker request protection (returns HTTP 429 RATE_LIMITED when exceeded).
+    rate_limit_requests: int = Field(default=10, ge=1)
     rate_limit_window_seconds: int = Field(default=60, ge=1)
+    rate_limit_daily_per_ip: int = Field(default=60, ge=1)
+    rate_limit_global_daily: int = Field(default=500, ge=1)
     max_concurrent_extractions: int = Field(default=4, ge=1)
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().casefold() == "production"
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -45,8 +51,9 @@ class Settings(BaseModel):
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    app_env = os.getenv("APP_ENV") or os.getenv("ENVIRONMENT") or "development"
     return Settings(
-        app_env=os.getenv("APP_ENV", "development"),
+        app_env=app_env,
         log_level=os.getenv("LOG_LEVEL", "INFO"),
         cors_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000"),
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
@@ -58,8 +65,10 @@ def get_settings() -> Settings:
         llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
         llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "0.5")),
         llm_retry_timeout_seconds=float(os.getenv("LLM_RETRY_TIMEOUT_SECONDS", "6.0")),
-        rate_limit_requests=int(os.getenv("RATE_LIMIT_REQUESTS", "20")),
+        rate_limit_requests=int(os.getenv("RATE_LIMIT_REQUESTS", "10")),
         rate_limit_window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")),
+        rate_limit_daily_per_ip=int(os.getenv("RATE_LIMIT_DAILY_PER_IP", "60")),
+        rate_limit_global_daily=int(os.getenv("RATE_LIMIT_GLOBAL_DAILY", "500")),
         max_concurrent_extractions=int(os.getenv("MAX_CONCURRENT_EXTRACTIONS", "4")),
     )
 
