@@ -161,3 +161,27 @@ def test_extract_brief_wires_conflicts_and_checklist_validation() -> None:
     assert result.checklist[0].linked_requirement_ids == ["req_1"]
     assert result.checklist[1].status == "to_be_confirmed"
     assert any("unresolved conflict" in w for w in result.warnings)
+
+
+def test_lakh_and_crore_shorthand_normalizes_in_conflicts_and_quality() -> None:
+    from ai_ml.quality import normalize_budget
+
+    assert normalize_budget("Budget is ₹1.5L")["amount"] == 150000.0
+    assert normalize_budget("Budget is ₹2cr")["amount"] == 20000000.0
+
+    # Equivalent values must NOT raise a false conflict.
+    same = detect_conflicts([
+        ClientMessage(id="m001", text="Budget is ₹1.5L"),
+        ClientMessage(id="m002", text="Confirmed Rs 1,50,000"),
+    ])
+    assert same == []
+
+    # Distinct values must normalize properly (not "INR 1.5" vs "INR 2").
+    diff = detect_conflicts([
+        ClientMessage(id="m001", text="Budget is ₹1.5L"),
+        ClientMessage(id="m002", text="Actually make it ₹2L"),
+    ])
+    assert len(diff) == 1
+    assert "INR 150000" in diff[0].summary
+    assert "INR 200000" in diff[0].summary
+    assert diff[0].superseded_by == "m002"

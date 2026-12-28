@@ -364,3 +364,11 @@ def test_ios_unicode_and_provenance() -> None:
     assert parsed.messages[0].role == "client"
     assert parsed.messages[0].timestamp == "2026-12-20 9:41 AM"
     assert parsed.messages[0].id == "m001"
+
+
+def test_ratios_short_dates_and_version_tags_do_not_leak_numbers() -> None:
+    from evidence_gate import _extract_canonical_numbers
+
+    assert _extract_canonical_numbers("call at 5pm on 5th using v2 and 16/9 ratio") == set()
+    assert _extract_canonical_numbers("Deadline 5/1") == set()
+    assert _extract_canonical_numbers("Budget ₹1.5L and 20k") == {"150000", "20000"}

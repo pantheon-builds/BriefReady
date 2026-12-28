@@ -54,9 +54,9 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
     # Keep original wording; numeric normalization is deliberately conservative.
     pattern = re.compile(
         r"(?i)(?:₹|rs\.?\s*|inr\s*)\s*"
-        r"(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?"
+        r"(\d[\d,]*(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)?"
         r"(?:\s*(?:-|to)\s*(?:₹|rs\.?\s*|inr\s*)?"
-        r"(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?)?"
+        r"(\d[\d,]*(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)?)?"
         r"|(?i:(?<![\w])\d[\d,]*(?:\.\d+)?\s*(?:inr|rupees))"
     )
     match = pattern.search(source)
@@ -66,13 +66,30 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
     if match.group(1):
         low = float(match.group(1).replace(",", ""))
         unit = (match.group(2) or "").casefold()
-        multiplier = 1000 if unit == "k" else 100000 if unit in {"lakh", "lakhs", "lac", "lacs"} else 1
+        multiplier = (
+            1000
+            if unit == "k"
+            else 100000
+            if unit in {"l", "lakh", "lakhs", "lac", "lacs"}
+            else 10000000
+            if unit in {"cr", "crore", "crores"}
+            else 1
+        )
         low *= multiplier
         high = None
         if match.group(3):
             high = float(match.group(3).replace(",", ""))
             high_unit = (match.group(4) or unit).casefold()
-            high *= 1000 if high_unit == "k" else 100000 if high_unit in {"lakh", "lakhs", "lac", "lacs"} else 1
+            high_mult = (
+                1000
+                if high_unit == "k"
+                else 100000
+                if high_unit in {"l", "lakh", "lakhs", "lac", "lacs"}
+                else 10000000
+                if high_unit in {"cr", "crore", "crores"}
+                else 1
+            )
+            high *= high_mult
         amount = low if high is None else None
         value_range = [low, high] if high is not None else None
     else:

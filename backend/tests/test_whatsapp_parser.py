@@ -136,3 +136,17 @@ def test_parse_whatsapp_endpoints(monkeypatch) -> None:
     bad_zip = client.post("/api/parse-whatsapp-zip", content=b"invalid")
     assert bad_zip.status_code == 400
     assert bad_zip.json()["code"] == "INVALID_ZIP"
+
+
+def test_system_notice_with_colon_dropped_while_real_message_kept() -> None:
+    raw = (
+        "20/12/2026, 9:41 am - Messages and calls are end-to-end encrypted. Learn more: https://wa.me\n"
+        "orphan line after encrypted notice\n"
+        "20/12/2026, 9:42 am - Rahul changed the subject to: Gym Site\n"
+        "20/12/2026, 9:43 am - Rahul: We created group chat for updates"
+    )
+    result = parse_whatsapp_chat(raw)
+    assert result.dropped_system_lines == 2
+    assert len(result.messages) == 1
+    assert result.messages[0].speaker == "Rahul"
+    assert result.messages[0].text == "We created group chat for updates"

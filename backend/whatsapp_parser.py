@@ -33,6 +33,14 @@ _ANDROID_SYS_RE = re.compile(
 
 _FREELANCER_ALIASES = frozenset({"you", "me", "myself", "main", "i"})
 
+# Catch WhatsApp system notices even when they contain a colon (e.g. URLs or subject changes).
+_SYSTEM_NOTICE_RE = re.compile(
+    r"(?i)^(?:messages and calls are end-to-end encrypted|"
+    r"your security code with\b|disappearing messages\b|"
+    r"[^:]{1,40}\s+(?:changed the subject|changed this group|created group|"
+    r"joined using this group'?s invite link))"
+)
+
 
 @dataclass(frozen=True)
 class ParsedMessage:
@@ -59,6 +67,11 @@ def normalize_whatsapp_text(raw: str) -> str:
 
 def _match_header(line: str) -> tuple[str, int, int, str, str, str | None, str] | None:
     """Return (kind, p1, p2, year, time_str, sender_or_none, body) or None."""
+    for sys_re in (_IOS_SYS_RE, _ANDROID_SYS_RE):
+        sm = sys_re.match(line)
+        if sm and _SYSTEM_NOTICE_RE.search(sm.group(5)):
+            p1, p2, year, time_str, body = sm.groups()
+            return ("sys", int(p1), int(p2), year, time_str.strip(), None, body)
     for msg_re in (_IOS_MSG_RE, _ANDROID_MSG_RE):
         m = msg_re.match(line)
         if m:

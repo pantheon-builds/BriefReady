@@ -14,8 +14,8 @@ _CORRECTION_RE = re.compile(
 
 # Match a single budget or a stated range ("₹15k to ₹20k") as one entry to avoid false conflicts.
 _BUDGET_RE = re.compile(
-    r"(?i)(?:₹|rs\.?\s*|inr\s*)\s*(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?"
-    r"(?:\s*(?:-|–|to)\s*(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d+)?)\s*(k|lakh|lakhs|lac|lacs)?)?"
+    r"(?i)(?:₹|rs\.?\s*|inr\s*)\s*(\d[\d,]*(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)?"
+    r"(?:\s*(?:-|–|to)\s*(?:₹|rs\.?\s*|inr\s*)?(\d[\d,]*(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)?)?"
     r"|(?<![\w])(\d[\d,]*(?:\.\d+)?)\s*(?:inr|rupees)\b"
 )
 
@@ -63,8 +63,10 @@ def _scale_amount(num_str: str, unit_raw: str | None) -> float:
     unit = (unit_raw or "").casefold()
     if unit == "k":
         value *= 1000
-    elif unit in {"lakh", "lakhs", "lac", "lacs"}:
+    elif unit in {"l", "lakh", "lakhs", "lac", "lacs"}:
         value *= 100000
+    elif unit in {"cr", "crore", "crores"}:
+        value *= 10000000
     return value
 
 

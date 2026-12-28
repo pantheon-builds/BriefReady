@@ -70,9 +70,10 @@ _MONTHS = {
 _MONTH_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
 
 _NUM_UNIT_RE = re.compile(
-    r"(?i)(?:₹|rs\.?\s*|inr\s*)?(\d+(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*"
+    r"(?i)(?<![a-zA-Z0-9])(?:₹|rs\.?\s*|inr\s*)?(\d+(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*"
     r"(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)?(?![a-zA-Z])"
 )
+_SHORT_SLASH_RE = re.compile(r"\b\d{1,2}/\d{1,2}\b")
 _DMY_SLASH_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{2,4})\b")
 _ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _DAY_MONTH_RE = re.compile(rf"(?i)\b(\d{{1,2}})\s+({_MONTH_PATTERN})(?:\s+(\d{{4}}))?\b")
@@ -192,8 +193,9 @@ def _canonical_value(num_str: str, unit_raw: str | None) -> str:
 
 
 def _extract_canonical_numbers(text: str) -> set[str]:
-    # Ignore pure date components (e.g. 20/12/2026) and aspect ratios when matching currency/numbers.
+    # Ignore dates, short slash ratios (16/9, 5/1), and version tags (v2) when matching numbers.
     masked = _DMY_SLASH_RE.sub(" ", text)
+    masked = _SHORT_SLASH_RE.sub(" ", masked)
     masked = _ISO_DATE_RE.sub(" ", masked)
     masked = _DAY_MONTH_RE.sub(" ", masked)
     masked = _MONTH_DAY_RE.sub(" ", masked)
