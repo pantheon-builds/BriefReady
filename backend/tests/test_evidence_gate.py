@@ -372,3 +372,23 @@ def test_ratios_short_dates_and_version_tags_do_not_leak_numbers() -> None:
     assert _extract_canonical_numbers("call at 5pm on 5th using v2 and 16/9 ratio") == set()
     assert _extract_canonical_numbers("Deadline 5/1") == set()
     assert _extract_canonical_numbers("Budget ₹1.5L and 20k") == {"150000", "20000"}
+
+
+def test_benign_no_idioms_do_not_block_valid_deliverable() -> None:
+    src = "Build a 5-page website and contact form with no bugs and no hidden fees."
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(text="Contact form", quote="contact form"),
+            DraftConfirmedItem(text="5-page website", quote="5-page website"),
+        ]
+    )
+    result = apply_evidence_gate(src, draft)
+    assert [c.quote for c in result.confirmed] == ["contact form", "5-page website"]
+    assert result.blocked_claims == []
+
+    # Real negation right next to a deliverable must still be blocked.
+    src_real = "Build a website, no contact form needed."
+    draft_real = LLMDraft(confirmed=[DraftConfirmedItem(text="Contact form", quote="contact form")])
+    res_real = apply_evidence_gate(src_real, draft_real)
+    assert res_real.confirmed == []
+    assert res_real.blocked_claims[0].reason == "NEGATION_IN_SOURCE_CLAUSE"

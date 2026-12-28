@@ -121,7 +121,10 @@ def _build_conflict(
         )
         for mid, quote, val, _corr in pair
     ]
-    is_correction = latest[3]
+    role_by_id = {(m.id or f"msg_{i}"): m.sender.strip().casefold() for i, m in enumerate(messages, start=1)}
+    latest_role = role_by_id.get(latest[0], "client")
+    # Only client messages may supersede prior terms; freelancer counter-offers stay unresolved.
+    is_correction = latest[3] and latest_role != "freelancer"
     if is_correction:
         return ConflictItem(
             id=conflict_id,

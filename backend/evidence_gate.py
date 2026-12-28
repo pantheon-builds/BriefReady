@@ -49,6 +49,11 @@ _NEGATION_TOKENS = frozenset(
 _NEGATION_PHRASES_RE = re.compile(
     r"(?i)\b(?:don'?t\s+(?:need|want)|do\s+not\s+(?:need|want)|not\s+needed|no\s+need\s+for)\b"
 )
+# Harmless quality/reassurance idioms whose "no" never negates an adjacent deliverable.
+_BENIGN_NO_IDIOMS_RE = re.compile(
+    r"(?i)\bno\s+(?:bugs?|errors?|crashes?|lag|downtime|delays?|hidden\s+(?:fees?|charges?)|"
+    r"worries|problems?|issues?|spam|pressure)\b"
+)
 _UNCERTAINTY_RE = re.compile(
     r"(?i)\b(?:tbd|tbc|maybe|perhaps|possibly|might|could|pending|not\s+decided|"
     r"ideally|if\s+possible|if\s+time|agar\s+time|hopefully|probably|try\s+to|"
@@ -134,7 +139,8 @@ def _find_source_clause(msg_text: str, quote: str) -> str:
 def _has_clause_negation(clause: str, quote: str, window: int = 6) -> bool:
     if _NEGATION_PHRASES_RE.search(clause):
         return True
-    clause_tokens = [t.casefold() for t in _WORD_RE.findall(clause)]
+    cleaned_clause = _BENIGN_NO_IDIOMS_RE.sub(" ", clause)
+    clause_tokens = [t.casefold() for t in _WORD_RE.findall(cleaned_clause)]
     quote_tokens = [t.casefold() for t in _WORD_RE.findall(quote)]
     if not clause_tokens or not quote_tokens:
         return False

@@ -185,3 +185,14 @@ def test_lakh_and_crore_shorthand_normalizes_in_conflicts_and_quality() -> None:
     assert "INR 150000" in diff[0].summary
     assert "INR 200000" in diff[0].summary
     assert diff[0].superseded_by == "m002"
+
+
+def test_freelancer_counter_offer_never_supersedes_client_budget() -> None:
+    conflicts = detect_conflicts([
+        ClientMessage(id="m001", sender="client", speaker="Rahul", text="Budget is ₹20k"),
+        ClientMessage(id="m002", sender="freelancer", speaker="Me", text="Actually make it ₹35k"),
+    ])
+    assert len(conflicts) == 1
+    assert conflicts[0].kind == "contradiction"
+    assert conflicts[0].status == "unresolved"
+    assert conflicts[0].superseded_by is None

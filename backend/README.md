@@ -19,7 +19,7 @@ Stateless FastAPI service for **BriefReady** (Team Pantheon, CodeUnited India 20
 - `llm_adapter.py` — Gemini extraction boundary (`12s` primary, max `1` retry on transient network/`429`/`5xx`, `0.5s` backoff, `6s` client cap / `>=10s` server deadline, SDK retries disabled, truncation rejected) wired to Layer 1 + Layer 2 judge
 - `ai_ml/` — Per-request nonce guard, 18-rule Layer 0 extraction prompt, batched Layer 2 gray-zone Gemini judge (`judge.py`), deterministic project classification/normalization/readiness rubrics (capped at `69` while blockers remain), question tuning, and 37-case offline safety evaluator
 - `fallback.py` — Deterministic, schema-valid fallback with zero `Confirmed` claims (`readiness.score=0`, dynamic `gate_stats`)
-- `tests/` — Offline pytest suite (`96` tests across backend + `ai_ml/`, including all 10 mandatory EN + Hinglish adversarial regression cases)
+- `tests/` — Offline pytest suite (`101` tests across backend + `ai_ml/`, including all 10 mandatory EN + Hinglish adversarial regression cases)
 
 ## Local Setup & Tests
 ```bash
