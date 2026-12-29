@@ -35,7 +35,7 @@ export default function ChecklistPanel({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
-        <span className="text-[12px] text-[var(--ink-muted)]">Confirmed deliverables only</span>
+        <span className="text-[12px] text-[var(--ink-muted)]">Deliverable progress · confirmation status shown separately</span>
         <button
           type="button"
           onClick={onAdd}
@@ -108,7 +108,7 @@ export default function ChecklistPanel({
                   }}
                   className={`shrink-0 w-[18px] h-[18px] rounded-[5px] border transition-all flex items-center justify-center cursor-pointer ${
                     done
-                      ? 'bg-[var(--confirmed)] border-[var(--confirmed)] text-white'
+                      ? 'bg-[var(--confirmed)] border-[var(--confirmed)] text-[var(--on-confirmed)]'
                       : 'border-[var(--border-strong)] hover:border-[var(--ink)]'
                   } ${popping ? 'check-pop' : ''}`}
                   aria-pressed={done}

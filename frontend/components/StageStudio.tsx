@@ -1,18 +1,21 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { BriefState, CopyFormat, StudioTab } from '@/types/brief';
+import type { BriefState, CopyFormat, StudioTab, ClientMessage, ProjectCategory } from '@/types/brief';
 import { triggerButtonRipple } from '@/lib/formatters';
 import SourcePane from './SourcePane';
 import BriefPanel from './BriefPanel';
 import ChecklistPanel from './ChecklistPanel';
 import QuestionsPanel from './QuestionsPanel';
+import { ConversationControls, ReplyComposer, SignOffPrint, SourcePeek } from './Round3Tools';
 
 const TAB_INDEX: Record<StudioTab, number> = { brief: 0, checklist: 1, questions: 2 };
 
 interface StageStudioProps {
   active: boolean;
   brief: BriefState | null;
+  piiEnabled:boolean; onTogglePii:()=>void; onSaveDraft:()=>void; onHistory:()=>void; onShare:()=>void; onReveal:()=>void;
+  onReverifyMessages:(messages:ClientMessage[],category?:ProjectCategory)=>void; onOverrideCategory:(category:ProjectCategory)=>void;
   activeTab: StudioTab;
   sourceCollapsed: boolean;
   usedFallback: boolean;
@@ -27,10 +30,11 @@ interface StageStudioProps {
   onChangeTab: (tab: StudioTab) => void;
   onToggleSource: (collapsed: boolean) => void;
   onUpdateTitle: (title: string) => void;
-  onCopy: (format: CopyFormat) => void;
+  onCopy: (format: CopyFormat, text?:string) => Promise<boolean>;
   onReverify: (newText: string) => void;
   onRetryFallback: () => void;
   handlers: {
+    resolveConflict:(id:string,value:string)=>void; addTemplate:(decision:string)=>void;
     updateConfirmed: (id: string, text: string) => void;
     deleteConfirmed: (id: string) => void;
     addConfirmed: () => void;
@@ -61,6 +65,7 @@ interface StageStudioProps {
 export default function StageStudio({
   active,
   brief,
+  piiEnabled,onTogglePii,onSaveDraft,onReverifyMessages,onOverrideCategory,onHistory,onShare,onReveal,
   activeTab,
   sourceCollapsed,
   usedFallback,
@@ -80,9 +85,15 @@ export default function StageStudio({
   onRetryFallback,
   handlers,
 }: StageStudioProps) {
+  const [peekClaim,setPeekClaim]=useState<string|null>(null);
+  const [composer,setComposer]=useState(false);
   const [pinnedQuote, setPinnedQuote] = useState<string | null>(null);
   const [hoveredQuote, setHoveredQuote] = useState<string | null>(null);
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
+  const [copyPulse,setCopyPulse]=useState(false);
+  const pulseTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  useEffect(()=>()=>{if(pulseTimer.current) clearTimeout(pulseTimer.current);},[]);
+  const copyPrimary=async()=>{if(await onCopy(activeTab==='questions'?'questions':'plain')) {setCopyPulse(true);if(pulseTimer.current) clearTimeout(pulseTimer.current);pulseTimer.current=setTimeout(()=>setCopyPulse(false),1200);}};
   const [forceHighlightsTick, setForceHighlightsTick] = useState(0);
   const [tabSlideClass, setTabSlideClass] = useState('');
   const [activeSec, setActiveSec] = useState<string>('sec-confirmed');
@@ -96,7 +107,7 @@ export default function StageStudio({
   useEffect(() => {
     setPinnedQuote(null);
     setHoveredQuote(null);
-    setCopyMenuOpen(false);
+    setCopyMenuOpen(false); setPeekClaim(null); setComposer(false);
   }, [brief?.original_request]);
 
   useEffect(() => {
@@ -147,6 +158,7 @@ export default function StageStudio({
   const handlePinQuote = (quote: string | null) => {
     setPinnedQuote(quote);
     if (!quote) return;
+    if (window.innerWidth < 1024) {setPeekClaim(quote);return;}
     if (sourceCollapsed) onToggleSource(false);
     setForceHighlightsTick((t) => t + 1);
     requestAnimationFrame(() => {
@@ -158,6 +170,17 @@ export default function StageStudio({
         }
       }
     });
+  };
+
+  const handleSourcePin = (key:string|null) => {
+    setPinnedQuote(key);
+    if (!key) return;
+    onChangeTab('brief');
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-claim-id]')).find(el=>el.dataset.claimId===key);
+      row?.scrollIntoView({block:'center',behavior:'smooth'});
+      if(row){row.classList.remove('ev-pulse');void row.offsetWidth;row.classList.add('ev-pulse');}
+    }));
   };
 
   if (!brief) {
@@ -216,6 +239,9 @@ export default function StageStudio({
         sourceCollapsed ? 'source-collapsed' : ''
       } relative flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[38%_62%] lg:grid-rows-[minmax(0,1fr)] min-h-[calc(100vh-56px)] lg:h-[calc(100vh-56px)] lg:max-h-[calc(100vh-56px)] lg:overflow-hidden`}
     >
+      {active && peekClaim && <SourcePeek brief={brief} claimId={peekClaim} onClose={()=>setPeekClaim(null)}/>}
+      {active && composer && <ReplyComposer brief={brief} shield={piiEnabled || !!brief.maskEnabled} onClose={()=>setComposer(false)} onCopy={onCopy}/>}
+      {active && <SignOffPrint brief={brief}/>}
       <SourcePane
         brief={brief}
         collapsed={sourceCollapsed}
@@ -224,7 +250,7 @@ export default function StageStudio({
         hoveredQuote={hoveredQuote}
         forceHighlightsTick={forceHighlightsTick}
         onClose={() => onToggleSource(true)}
-        onPinQuote={handlePinQuote}
+        onPinQuote={handleSourcePin}
         onHoverQuote={setHoveredQuote}
         onReverify={onReverify}
       />
@@ -257,14 +283,15 @@ export default function StageStudio({
             <div ref={copyWrapRef} className="relative">
               <div
                 id="copy-split-group"
-                className="inline-flex items-stretch h-[34px] rounded-lg bg-[var(--ink)] text-[var(--bg)] shadow-sm overflow-hidden"
+                className={`r3-morph-split inline-flex items-stretch h-[34px] rounded-lg bg-[var(--ink)] text-[var(--bg)] shadow-sm overflow-hidden ${copyPulse?"is-copied":""}`}
               >
                 <button
                   type="button"
                   onClick={(e) => {
                     triggerButtonRipple(e);
-                    onCopy(activeTab === 'questions' ? 'questions' : 'plain');
+                    void copyPrimary();
                   }}
+                  aria-label={copyPulse?"Copied":primaryCopyLabel}
                   className="ripple-btn inline-flex items-center gap-1.5 px-3 text-[13px] font-medium hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
@@ -313,7 +340,7 @@ export default function StageStudio({
                   <button
                     key={fmt}
                     type="button"
-                    role="menuitem"
+                    role="menuitem" tabIndex={copyMenuOpen?0:-1}
                     onClick={() => {
                       setCopyMenuOpen(false);
                       onCopy(fmt);
@@ -327,7 +354,7 @@ export default function StageStudio({
                 <div className="my-1 border-t border-[var(--border)]" />
                 <button
                   type="button"
-                  role="menuitem"
+                  role="menuitem" tabIndex={copyMenuOpen?0:-1}
                   onClick={() => {
                     setCopyMenuOpen(false);
                     onCopy('questions');
@@ -346,6 +373,11 @@ export default function StageStudio({
             className="seg-control order-3 md:order-2 w-full md:w-auto justify-center"
             role="tablist"
             aria-label="Brief workspace views"
+            onKeyDown={e=>{
+              const tabs:StudioTab[]=['brief','checklist','questions']; const i=tabs.indexOf(activeTab);
+              const next=e.key==='ArrowRight'?tabs[(i+1)%3]:e.key==='ArrowLeft'?tabs[(i+2)%3]:e.key==='Home'?tabs[0]:e.key==='End'?tabs[2]:null;
+              if(next){e.preventDefault();onChangeTab(next);requestAnimationFrame(()=>document.getElementById('studio-tab-'+next)?.focus());}
+            }}
           >
             <div ref={tabIndRef} className="seg-indicator" />
             {(
@@ -358,7 +390,7 @@ export default function StageStudio({
               <button
                 key={tab}
                 type="button"
-                role="tab"
+                role="tab" id={'studio-tab-'+tab} tabIndex={activeTab===tab?0:-1} aria-controls={'studio-panel-'+tab}
                 aria-selected={activeTab === tab}
                 onClick={() => onChangeTab(tab)}
                 className="seg-btn inline-flex items-center justify-center gap-1.5 flex-1 md:flex-initial"
@@ -366,7 +398,7 @@ export default function StageStudio({
                 <span>{label}</span>
                 <span
                   key={isQ ? `q-${badgeBumpTick}` : tab}
-                  className={`font-mono-code text-[11px] opacity-65 ${
+                  className={`font-mono-code text-[11px] text-[var(--ink-secondary)] ${
                     isQ && badgeBumpTick > 0 ? 'badge-bump' : ''
                   }`}
                 >
@@ -390,7 +422,7 @@ export default function StageStudio({
               <button
                 type="button"
                 onClick={onRetryFallback}
-                className="text-[12.5px] font-medium text-[var(--unclear)] hover:underline cursor-pointer"
+                className="text-[12.5px] font-medium text-[var(--ink)] underline hover:no-underline cursor-pointer"
               >
                 Retry live extraction
               </button>
@@ -408,7 +440,7 @@ export default function StageStudio({
                     e.currentTarget.blur();
                   }
                 }}
-                onBlur={(e) => onUpdateTitle(e.currentTarget.textContent?.trim() || brief.title)}
+                onBlur={(e) => {const next=e.currentTarget.textContent?.trim() || brief.title;if(next!==brief.title)onUpdateTitle(next);}}
                 className="inline-editable font-serif-editorial text-[30px] sm:text-[34px] leading-tight text-[var(--ink)] px-1 -mx-1"
               >
                 {brief.title}
@@ -417,7 +449,17 @@ export default function StageStudio({
             </div>
           </div>
 
-          <div key={activeTab} className={tabSlideClass}>
+          <div className="flex flex-wrap gap-2 mb-4">
+            <button type="button" className="r3-chip" aria-pressed={piiEnabled} onClick={onTogglePii}>PII Shield: {piiEnabled?'ON':'OFF'}</button>
+            <button type="button" className="r3-chip" onClick={()=>setComposer(true)}>Reply composer</button>
+            <button type="button" className="r3-chip" onClick={()=>window.print()}>Print sign-off PDF</button>
+            <button type="button" className="r3-chip" onClick={onSaveDraft}>Save masked draft</button>
+            <button type="button" className="r3-chip" onClick={onHistory}>Encrypted history</button>
+            <button type="button" className="r3-chip" onClick={onShare}>Slack / Notion export</button>
+            {brief.maskEnabled&&<button type="button" className="r3-chip" onClick={onReveal}>Local PII reveal</button>}
+          </div>
+          {activeTab==='brief' && <ConversationControls key={brief.original_request} brief={brief} onMessages={onReverifyMessages} onCategory={onOverrideCategory}/>}
+          <div key={activeTab} id={'studio-panel-'+activeTab} role="tabpanel" aria-labelledby={'studio-tab-'+activeTab} className={tabSlideClass}>
             {activeTab === 'brief' && (
               <BriefPanel
                 brief={brief}
@@ -444,6 +486,7 @@ export default function StageStudio({
                 onDeleteMissing={handlers.deleteMissing}
                 onResolveMissing={handlers.resolveMissing}
                 onAddMissing={handlers.addMissing}
+                onAddTemplate={handlers.addTemplate} onResolveConflict={handlers.resolveConflict}
               />
             )}
 

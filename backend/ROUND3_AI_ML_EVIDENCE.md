@@ -1,6 +1,6 @@
 # Round 3 AI/ML — implementation and verification evidence
 
-**Owner:** Shubham — AI/ML  
+**Owner:** Shubham — AI/ML
 **Scope:** quality verification of the BriefReady extraction pipeline.
 
 ## Implemented and checked

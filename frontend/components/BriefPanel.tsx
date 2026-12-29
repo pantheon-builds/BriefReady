@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import type { BriefState } from '@/types/brief';
-import { computeVerificationSpans } from '@/lib/formatters';
+import { computeVerificationSpans, provenanceLabel } from '@/lib/formatters';
 import InlineEditableText from './InlineEditableText';
+import { CopyMorphButton } from './Round3Tools';
+import Round3TrustPanel from './Round3TrustPanel';
 
 interface BriefPanelProps {
   brief: BriefState;
@@ -16,7 +18,7 @@ interface BriefPanelProps {
   onClearAutoFocus: () => void;
   onPinQuote: (q: string | null) => void;
   onHoverQuote: (q: string | null) => void;
-  onCopyQuestions: () => void;
+  onCopyQuestions: () => Promise<boolean>;
   onReviewQuestions: () => void;
   onUpdateConfirmed: (id: string, text: string) => void;
   onDeleteConfirmed: (id: string) => void;
@@ -30,6 +32,7 @@ interface BriefPanelProps {
   onDeleteMissing: (id: string) => void;
   onResolveMissing: (id: string, answer: string) => void;
   onAddMissing: () => void;
+  onAddTemplate:(decision:string)=>void; onResolveConflict:(id:string,value:string)=>void;
 }
 
 export default function BriefPanel({
@@ -56,8 +59,10 @@ export default function BriefPanel({
   onUpdateMissing,
   onDeleteMissing,
   onResolveMissing,
-  onAddMissing,
+  onAddMissing, onAddTemplate,onResolveConflict,
 }: BriefPanelProps) {
+  const templates:Record<string,string[]>={Website:['Page list','Hosting handoff','Content ownership'], 'Mobile App':['Platforms','Test devices','Store release'], Branding:['Logo formats','Brand guidelines','Usage rights'], SaaS:['User roles','Integrations','Data and security'], 'Art & Portrait':['Subject and reference approval','Medium and dimensions','Advance payment','Commercial usage rights','Revision limits','Original artwork and digital delivery','Deadline and approval criteria'], 'Photo / Event':['Event dates and coverage hours','Venue and travel arrangements','Booking advance','RAW ownership and usage rights','Venue permissions','Deliverable count and editing','Delivery timeline','Cancellation and rescheduling'], Content:['Audience and objective','Format and word count','Brand voice and source references','Publishing rights','Revision policy','Deadline and acceptance criteria']};
+  const [template,setTemplate]=useState('Website');
   const [traceOpen, setTraceOpen] = useState(false);
   const [answeringId, setAnsweringId] = useState<string | null>(null);
   const [answerDraft, setAnswerDraft] = useState('');
@@ -66,7 +71,8 @@ export default function BriefPanel({
     if (traceToggleTick > 0) setTraceOpen((v) => !v);
   }, [traceToggleTick]);
 
-  const c = brief.confirmed.length;
+  const c = brief.confirmed.filter(i => i.provenance === 'source_verified').length;
+  const manualCount = brief.confirmed.length - c;
   const u = brief.unclear.length;
   const m = brief.missing.length;
   const total = Math.max(c + u + m, 1);
@@ -79,7 +85,7 @@ export default function BriefPanel({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)]">
               <span className="w-2 h-2 rounded-full bg-[var(--confirmed)]" />
-              {c} Confirmed
+              {c} Verified{manualCount > 0 ? ` · ${manualCount} Manual / Review` : ""}
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)]">
               <span className="w-2 h-2 rounded-full bg-[var(--unclear)]" />
@@ -123,9 +129,9 @@ export default function BriefPanel({
           <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 font-mono-code text-[12px] space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[var(--border)]">
               <span className="text-[11px] uppercase tracking-[0.06em] text-[var(--ink-muted)]">
-                Exact-substring evidence gate
+                Evidence verification trace
               </span>
-              <span className="text-[11px] text-[var(--confirmed)]">0 ungrounded confirmed claims</span>
+              <span className="text-[11px] text-[var(--confirmed)]">{brief.gate_stats ? `${brief.gate_stats.ungrounded_confirmed_count} ungrounded confirmed claims (extraction)` : "Gate stats unavailable"}</span>
             </div>
             {spans.length === 0 ? (
               <p className="text-[var(--ink-muted)]">No verbatim quote spans matched.</p>
@@ -155,13 +161,12 @@ export default function BriefPanel({
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onCopyQuestions}
-              className="px-3 py-1.5 rounded-lg bg-[var(--confirmed)] text-white text-[12.5px] font-medium hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer"
+            <CopyMorphButton
+              onCopy={onCopyQuestions}
+              className="px-3 py-1.5 rounded-lg bg-[var(--confirmed)] text-[var(--on-confirmed)] text-[12.5px] font-medium hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer"
             >
               Copy for WhatsApp
-            </button>
+            </CopyMorphButton>
             <button
               type="button"
               onClick={onReviewQuestions}
@@ -173,11 +178,12 @@ export default function BriefPanel({
         </div>
       </div>
 
+      <Round3TrustPanel brief={brief} onResolve={onResolveConflict} />
       {/* 1. CONFIRMED */}
       <section id="sec-confirmed" className="scroll-mt-24">
         <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
           <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[var(--confirmed)]">
-            Confirmed <span className="font-mono-code text-[var(--ink-muted)] ml-1">{c}</span>
+            Confirmed / manual review <span className="font-mono-code text-[var(--ink-muted)] ml-1">{c}</span>
           </h2>
           <button type="button" onClick={onAddConfirmed} className="text-[12px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer">
             + Add
@@ -192,11 +198,12 @@ export default function BriefPanel({
             brief.confirmed.map((item, idx) => (
               <div
                 key={item.id}
-                onMouseEnter={() => item.quote && onHoverQuote(item.quote)}
+                data-claim-id={item.id}
+                onMouseEnter={() => item.quote && onHoverQuote(item.id)}
                 onMouseLeave={() => onHoverQuote(null)}
                 style={!hasSwept ? { animationDelay: `${idx * 45}ms` } : undefined}
-                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.quote === pinnedQuote ? 'is-pinned-row' : ''
-                  } ${hoveredQuote && item.quote === hoveredQuote ? 'is-linked-hover' : ''} ${justPromotedId === item.id ? 'row-just-promoted' : ''
+                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.id === pinnedQuote ? 'is-pinned-row' : ''
+                  } ${hoveredQuote && item.id === hoveredQuote ? 'is-linked-hover' : ''} ${justPromotedId === item.id ? 'row-just-promoted' : ''
                   }`}
               >
                 <span className="mt-1 shrink-0 w-4 h-4 rounded-full bg-[var(--confirmed-bg)] text-[var(--confirmed)] flex items-center justify-center">
@@ -214,10 +221,12 @@ export default function BriefPanel({
                     onCancelEmpty={() => onUpdateConfirmed(item.id, '')}
                     className="text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
                   />
-                  {item.quote && (
+                  <span className="r3-provenance" data-provenance={item.provenance}>{provenanceLabel(item)}</span>
+                  {item.originalQuote && <p className="text-xs text-[var(--ink-muted)]">Original source (before edit): “{item.originalQuote}”</p>}
+                  {item.quote && spans.some(sp => sp.key === item.id) && (
                     <button
                       type="button"
-                      onClick={() => onPinQuote(pinnedQuote === item.quote ? null : item.quote)}
+                      onClick={() => onPinQuote(pinnedQuote === item.id ? null : item.id)}
                       className="quote-chip mt-1.5 inline-flex items-center gap-1.5 max-w-full text-left font-mono-code text-[11.5px] text-[var(--confirmed)] hover:underline cursor-pointer"
                     >
                       <span className="opacity-65">↳</span>
@@ -262,12 +271,13 @@ export default function BriefPanel({
             brief.unclear.map((item, idx) => (
               <div
                 key={item.id}
-                onMouseEnter={() => item.quote_if_available && onHoverQuote(item.quote_if_available)}
+                data-claim-id={item.id}
+                onMouseEnter={() => item.quote_if_available && onHoverQuote(item.id)}
                 onMouseLeave={() => onHoverQuote(null)}
                 data-bucket="unclear"
                 style={!hasSwept ? { animationDelay: `${(c + idx) * 45}ms` } : undefined}
-                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.quote_if_available === pinnedQuote ? 'is-pinned-row' : ''
-                  } ${hoveredQuote && item.quote_if_available === hoveredQuote ? 'is-linked-hover' : ''}`}
+                className={`doc-row py-3.5 flex items-start gap-3 group ${!hasSwept ? 'reveal-item' : ''} ${pinnedQuote && item.id === pinnedQuote ? 'is-pinned-row' : ''
+                  } ${hoveredQuote && item.id === hoveredQuote ? 'is-linked-hover' : ''}`}
               >
                 <span className="mt-1.5 shrink-0 w-2 h-2 rounded-full bg-[var(--unclear)] ml-1 mr-1" />
                 <div className="flex-1 min-w-0">
@@ -280,10 +290,10 @@ export default function BriefPanel({
                     onCancelEmpty={() => onUpdateUnclear(item.id, '')}
                     className="text-[14.5px] leading-snug text-[var(--ink)] px-1 -mx-1"
                   />
-                  {item.quote_if_available && (
+                  {item.quote_if_available && spans.some(sp => sp.key === item.id) && (
                     <button
                       type="button"
-                      onClick={() => onPinQuote(pinnedQuote === item.quote_if_available ? null : item.quote_if_available)}
+                      onClick={() => onPinQuote(pinnedQuote === item.id ? null : item.id)}
                       className="quote-chip mt-1.5 inline-flex items-center gap-1.5 max-w-full text-left font-mono-code text-[11.5px] text-[var(--unclear)] hover:underline cursor-pointer"
                     >
                       <span className="opacity-65">↳</span>
@@ -325,6 +335,10 @@ export default function BriefPanel({
 
       {/* 3. MISSING DECISIONS */}
       <section id="sec-missing" className="scroll-mt-24">
+        <details className="r3-card mb-3 text-xs"><summary>Project templates · manual readiness checklist (not backend scored)</summary>
+          <div className="flex flex-wrap gap-2 mt-2">{Object.keys(templates).map(t=><button type="button" key={t} className="r3-chip" aria-pressed={t===template} onClick={()=>setTemplate(t)}>{t}</button>)}</div>
+          <div className="flex flex-wrap gap-2 mt-2">{templates[template].map(t=><button key={t} type="button" className="r3-chip" onClick={()=>onAddTemplate(t)}>+ {t}</button>)}</div>
+        </details>
         <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
           <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[var(--missing)]">
             Missing Decisions <span className="font-mono-code text-[var(--ink-muted)] ml-1">{m}</span>

@@ -1,12 +1,11 @@
 """7-step deterministic Layer 1 evidence gate (<15ms, zero external dependencies).
 
-shortcut: uses stdlib difflib + pure-Python date/currency normalizer instead of
-rapidfuzz/dateparser; swap in if fuzz throughput or natural-language dates expand.
+Exact source slices, scoped by message ID, plus pure-Python date/currency
+normalization. Non-verbatim fuzzy matches cannot become Confirmed evidence.
 """
 
 from __future__ import annotations
 
-import difflib
 import re
 from datetime import date, timedelta
 
@@ -61,9 +60,6 @@ _UNCERTAINTY_RE = re.compile(
     r"roughly|about|asap|soon|quickly|thoda|shayad|abhi\s+nahi|abhi\s+fix\s+nahi|"
     r"pakka\s+nahi|baad\s+mein|dekhenge)\b"
 )
-_ASSENT_RE = re.compile(
-    r"(?i)\b(?:yes|ok|okay|done|confirmed|haan|han|theek\s+hai|thik\s+hai|pakka|final|approved)\b"
-)
 
 _AMBIGUOUS_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?!\d|/\d{2,4}|\s*(?:aspect\s+)?ratio\b)")
 _MONTHS = {
@@ -97,43 +93,30 @@ def _content_tokens(text: str) -> set[str]:
     }
 
 
-def _partial_ratio(needle: str, haystack: str) -> float:
-    n = _strip_zero_width(needle).strip().casefold()
-    h = _strip_zero_width(haystack).casefold()
-    if not n or not h:
-        return 0.0
-    if n in h:
-        return 100.0
-    if len(n) > len(h):
-        return difflib.SequenceMatcher(None, n, h).ratio() * 100.0
-    step = max(1, len(n) // 8)
-    best = 0.0
-    for start in range(0, len(h) - len(n) + 1, step):
-        window = h[start : start + len(n)]
-        score = difflib.SequenceMatcher(None, n, window).ratio() * 100.0
-        if score > best:
-            best = score
-        if best >= 99.0:
-            break
-    return best
+# Sentence/clause delimiters exclude decimal points and digit grouping commas.
+_CLAUSE_BOUNDARY_RE = re.compile(r"[;!?\n]+|[.,](?=\s|$)")
 
 
 def _extract_clauses(text: str) -> list[str]:
-    return [c.strip() for c in re.split(r"[.,;!?\n]+", text) if c.strip()]
+    return [c.strip() for c in _CLAUSE_BOUNDARY_RE.split(text) if c.strip()]
 
 
-def _find_source_clause(msg_text: str, quote: str) -> str:
-    low_q = _strip_zero_width(quote).strip().casefold()
-    for clause in _extract_clauses(msg_text):
-        if low_q and low_q in _strip_zero_width(clause).casefold():
-            return clause
-    # Fallback when the quote itself spans punctuation.
-    idx = msg_text.casefold().find(low_q) if low_q else -1
-    if idx >= 0:
-        start = max(0, msg_text.rfind("\n", 0, idx) + 1)
-        end = msg_text.find("\n", idx + len(low_q))
-        return msg_text[start : end if end != -1 else len(msg_text)].strip()
-    return msg_text
+def _find_source_clause(msg_text: str, quote: str, start: int | None = None) -> str:
+    # An exact quote may end with a period or semicolon. Never accidentally
+    # apply uncertainty/negation from a different sentence to that quote.
+    offset = start if start is not None else msg_text.find(quote)
+    if offset < 0:
+        return msg_text
+    quote_end = offset + len(quote.rstrip(".,;!? \n"))
+    left = 0
+    right = len(msg_text)
+    for delimiter in _CLAUSE_BOUNDARY_RE.finditer(msg_text):
+        if delimiter.end() <= offset:
+            left = delimiter.end()
+        elif delimiter.start() >= quote_end:
+            right = delimiter.start()
+            break
+    return msg_text[left:right].strip()
 
 
 def _has_clause_negation(clause: str, quote: str, window: int = 6) -> bool:
@@ -162,13 +145,15 @@ def _has_clause_negation(clause: str, quote: str, window: int = 6) -> bool:
 
 def _has_adjacent_clause_negation(msg_text: str, quote: str) -> bool:
     clauses = _extract_clauses(msg_text)
-    low_q = quote.strip().casefold()
+    low_q = quote.strip().rstrip(".,;!?").casefold()
+    quote_tokens = _content_tokens(low_q)
     for idx, clause in enumerate(clauses):
         if low_q and low_q in clause.casefold():
             for adj in (idx - 1, idx + 1):
                 if 0 <= adj < len(clauses):
-                    adj_tokens = {t.casefold() for t in _WORD_RE.findall(clauses[adj])}
-                    if adj_tokens & _NEGATION_TOKENS:
+                    adjacent = clauses[adj]
+                    adj_tokens = {t.casefold() for t in _WORD_RE.findall(adjacent)}
+                    if (adj_tokens & _NEGATION_TOKENS) and (quote_tokens & _content_tokens(adjacent)):
                         return True
             break
     return False
@@ -260,8 +245,15 @@ def _client_assented_after(
         return False
     last_idx = max(cited_indices)
     for msg in messages[last_idx + 1 : last_idx + 1 + window]:
-        if msg.sender.strip().casefold() == "client" and _ASSENT_RE.search(msg.text):
-            return True
+        if msg.sender.strip().casefold() != "client":
+            continue
+        # A bare, immediate affirmative response can assent; a conditional,
+        # rejected, or unrelated response cannot approve a previous proposal.
+        words = [t.casefold() for t in _WORD_RE.findall(msg.text)]
+        return bool(words) and all(
+            word in {"yes", "ok", "okay", "done", "confirmed", "haan", "han", "theek", "thik", "hai", "pakka", "final", "approved", "agreed"}
+            for word in words
+        )
     return False
 
 
@@ -322,48 +314,23 @@ def _find_scoped_span(
     resolved_messages: list[ClientMessage],
     msg_by_id: dict[str, ClientMessage],
 ) -> tuple[SourceSpan | None, ClientMessage | None, list[str], float]:
-    """Match quote inside cited source_msg_ids first, then all messages; allow >=92 fuzzy match."""
+    """Return an exact span, allowing only a recoverable case-only source match."""
     scope_msgs = [msg_by_id[mid] for mid in cited_ids if mid in msg_by_id] if cited_ids else resolved_messages
     if not scope_msgs:
         return None, None, [], 0.0
-
-    # Exact substring pass first (preserves exact Python + UTF-16 span offsets).
     span = resolve_quote_span(quote, scope_msgs)
+    if span is None and quote.strip():
+        # Case-insensitive search uses original string indices (casefold can
+        # expand Unicode characters). Canonicalize the response quote below.
+        for msg in scope_msgs:
+            match = re.search(re.escape(quote), msg.text, flags=re.IGNORECASE)
+            if match:
+                span = resolve_quote_span(match.group(0), scope_msgs)
+                break
     if span is not None:
         matched_msg = msg_by_id[span.message_id]
         return span, matched_msg, [matched_msg.id or "msg_1"], 100.0
-
-    # Scoped fuzzy fallback (partial_ratio >= 92), preserving exact slice when case-folded match exists.
-    low_q = _strip_zero_width(quote).strip().casefold()
-    best_score = 0.0
-    best_msg: ClientMessage | None = None
-    best_slice: tuple[int, int] | None = None
-    for msg in scope_msgs:
-        if low_q:
-            ci_idx = msg.text.casefold().find(low_q)
-            if ci_idx >= 0:
-                end_idx = ci_idx + len(low_q)
-                best_score = 100.0
-                best_msg = msg
-                best_slice = (ci_idx, end_idx)
-                break
-        score = _partial_ratio(quote, msg.text)
-        if score > best_score:
-            best_score = score
-            best_msg = msg
-    if best_msg is not None and best_score >= 92.0:
-        start_i, end_i = best_slice if best_slice is not None else (0, len(best_msg.text))
-        u16_start = len(best_msg.text[:start_i].encode("utf-16-le")) // 2
-        u16_end = u16_start + len(best_msg.text[start_i:end_i].encode("utf-16-le")) // 2
-        fuzzy_span = SourceSpan(
-            message_id=best_msg.id or "msg_1",
-            start=start_i,
-            end=end_i,
-            utf16_start=u16_start,
-            utf16_end=u16_end,
-        )
-        return fuzzy_span, best_msg, [best_msg.id or "msg_1"], best_score
-    return None, None, [], best_score
+    return None, None, [], 0.0
 
 
 def apply_evidence_gate(
@@ -389,7 +356,7 @@ def apply_evidence_gate(
     downgraded_uncertain = 0
 
     for item in draft.confirmed:
-        raw_quote = _strip_zero_width(item.quote or "")
+        raw_quote = item.quote or ""
         cited_ids = [mid for mid in item.source_msg_ids if mid in msg_by_id]
 
         # Step 1: Unquoted Confirmed Block.
@@ -406,7 +373,10 @@ def apply_evidence_gate(
             continue
 
         # Step 2: Minimum quote length & scoped match.
-        min_len_ok = _passes_min_quote_length(raw_quote, item.claim_type)
+        min_len_ok = _passes_min_quote_length(raw_quote, item.claim_type) or (
+            item.polarity == "negative" and bool(_content_tokens(raw_quote))
+            and _has_clause_negation(raw_quote, raw_quote)
+        )
         span, matched_msg, matched_ids, _ratio = _find_scoped_span(
             raw_quote, cited_ids, resolved_messages, msg_by_id
         )
@@ -434,7 +404,8 @@ def apply_evidence_gate(
             continue
 
         active_ids = matched_ids
-        clause = _find_source_clause(matched_msg.text, raw_quote)
+        raw_quote = matched_msg.text[span.start:span.end]
+        clause = _find_source_clause(matched_msg.text, raw_quote, span.start)
 
         # Step 3: Speaker-role authorization (freelancer-only requires client assent within 3 turns).
         cited_roles = {msg_by_id[mid].sender.strip().casefold() for mid in active_ids if mid in msg_by_id}
@@ -446,7 +417,7 @@ def apply_evidence_gate(
                     UnclearItem(
                         id=f"unc_{len(verified_unclear) + 1}",
                         text=item.text,
-                        quote_if_available=item.quote,
+                        quote_if_available=raw_quote,
                         span=span,
                         reason="FREELANCER_ONLY_ASSERTION",
                         source_msg_ids=active_ids,
@@ -465,12 +436,12 @@ def apply_evidence_gate(
                 UnclearItem(
                     id=f"unc_{len(verified_unclear) + 1}",
                     text=item.text,
-                    quote_if_available=item.quote,
+                    quote_if_available=raw_quote,
                     span=span,
                     reason="UNCERTAINTY_IN_SOURCE_CLAUSE",
                     source_msg_ids=active_ids,
                     claim_type=item.claim_type,
-                    speaker_role=item.speaker_role or ("client" if "client" in cited_roles else "freelancer"),
+                    speaker_role="client" if "client" in cited_roles else "freelancer",
                     polarity="uncertain",
                     reason_codes=["UNCERTAINTY_IN_SOURCE_CLAUSE"],
                 )
@@ -483,7 +454,7 @@ def apply_evidence_gate(
                 UnclearItem(
                     id=f"unc_{len(verified_unclear) + 1}",
                     text=item.text,
-                    quote_if_available=item.quote,
+                    quote_if_available=raw_quote,
                     span=span,
                     reason="ambiguous_date",
                     source_msg_ids=active_ids,
@@ -551,11 +522,11 @@ def apply_evidence_gate(
             ConfirmedItem(
                 id=req_id,
                 text=item.text,
-                quote=item.quote,
+                quote=raw_quote,
                 span=span,
                 source_msg_ids=active_ids,
                 claim_type=item.claim_type,
-                speaker_role=item.speaker_role or ("client" if "client" in cited_roles else "freelancer"),
+                speaker_role="client" if "client" in cited_roles else "freelancer",
                 polarity=item.polarity or "positive",
                 normalized_value=item.normalized_value,
                 reason_codes=codes,

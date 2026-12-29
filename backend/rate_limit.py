@@ -57,25 +57,28 @@ class SlidingWindowRateLimiter:
         if len(self._daily_buckets) > 1000:
             self._prune_stale_map(self._daily_buckets, day_cutoff)
 
-        hits = self._buckets.setdefault(key, deque())
+        # Reject at global quota before allocating new per-client buckets.
+        if self.max_global_daily is not None:
+            self._evict_expired(self._global_daily, day_cutoff)
+            if len(self._global_daily) >= self.max_global_daily:
+                return False, self._retry_after(self._global_daily, now, DAY_SECONDS)
+
+        hits = self._buckets.get(key, deque())
         self._evict_expired(hits, short_cutoff)
         if len(hits) >= self.max_requests:
             return False, self._retry_after(hits, now, self.window_seconds)
 
         daily_hits: deque[float] | None = None
         if self.max_daily_per_ip is not None:
-            daily_hits = self._daily_buckets.setdefault(key, deque())
+            daily_hits = self._daily_buckets.get(key, deque())
             self._evict_expired(daily_hits, day_cutoff)
             if len(daily_hits) >= self.max_daily_per_ip:
                 return False, self._retry_after(daily_hits, now, DAY_SECONDS)
 
-        if self.max_global_daily is not None:
-            self._evict_expired(self._global_daily, day_cutoff)
-            if len(self._global_daily) >= self.max_global_daily:
-                return False, self._retry_after(self._global_daily, now, DAY_SECONDS)
-
+        self._buckets[key] = hits
         hits.append(now)
         if daily_hits is not None:
+            self._daily_buckets[key] = daily_hits
             daily_hits.append(now)
         if self.max_global_daily is not None:
             self._global_daily.append(now)

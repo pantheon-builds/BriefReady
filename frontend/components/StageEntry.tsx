@@ -8,6 +8,8 @@ interface StageEntryProps {
   active: boolean;
   winterEnabled: boolean;
   inputText: string;
+  piiEnabled: boolean; maskedPreview?: string; maskedCount: number; onTogglePii: () => void;
+  userSenderName: string; onSenderName: (name:string)=>void; recoveryAvailable: boolean; onRestoreDraft:()=>void;
   isMac: boolean;
   validationHint: string | null;
   errorMessage: string | null;
@@ -16,6 +18,7 @@ interface StageEntryProps {
   onSelectSample: (key: SampleKey) => void;
   onVerify: () => void;
   onUseFallback: () => void;
+  onImport:()=>void; onHistory:()=>void; importedChat:boolean;
 }
 
 const SAMPLE_BUTTONS: { key: SampleKey; label: string }[] = [
@@ -23,12 +26,16 @@ const SAMPLE_BUTTONS: { key: SampleKey; label: string }[] = [
   { key: 'hinglish', label: 'Hinglish WhatsApp' },
   { key: 'agency', label: 'Vague Email' },
   { key: 'landing', label: 'Landing Page DM' },
+  { key: 'art_portrait', label: 'Art & Portrait' },
+  { key: 'photo_event', label: 'Photo / Event' },
+  { key: 'adversarial', label: 'Stress Test' },
 ];
 
 export default function StageEntry({
   active,
   winterEnabled,
   inputText,
+  piiEnabled, maskedPreview, maskedCount, onTogglePii, userSenderName, onSenderName, recoveryAvailable, onRestoreDraft,
   isMac,
   validationHint,
   errorMessage,
@@ -36,7 +43,7 @@ export default function StageEntry({
   onPasteClipboard,
   onSelectSample,
   onVerify,
-  onUseFallback,
+  onUseFallback,onImport,onHistory,importedChat,
 }: StageEntryProps) {
   const charCount = inputText.length;
 
@@ -78,7 +85,6 @@ export default function StageEntry({
               <textarea
                 id="entry-textarea"
                 rows={6}
-                maxLength={8000}
                 value={inputText}
                 onChange={(e) => onChangeText(e.target.value)}
                 onKeyDown={(e) => {
@@ -88,7 +94,7 @@ export default function StageEntry({
                   }
                 }}
                 placeholder="Paste the raw client message here (English or Hinglish)…"
-                className="w-full bg-transparent border-0 outline-none resize-none text-[15px] leading-[1.68] text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
+                className="w-full bg-transparent border-0 outline-none resize-none text-base md:text-sm leading-[1.68] text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
               />
             </div>
 
@@ -148,6 +154,17 @@ export default function StageEntry({
           </div>
         </div>
 
+        <div className="r3-entry-tools mt-4 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="r3-chip" onClick={onImport}>Import WhatsApp .txt / .zip</button><button type="button" className="r3-chip" onClick={onHistory}>Encrypted history</button>
+            <button type="button" id="r3-pii-toggle-entry" className="r3-chip" aria-pressed={piiEnabled} onClick={onTogglePii}>PII Shield: {piiEnabled ? 'ON' : 'OFF'}{piiEnabled && maskedCount ? ` · ${maskedCount} match(es)` : ''}</button>
+            <details className="text-xs text-[var(--ink-muted)]"><summary>Privacy details</summary><p>Supported email, UPI and Indian mobile patterns are masked locally when enabled. Review names and addresses manually. The resulting text is sent to Railway and Gemini for extraction.</p></details>
+            {recoveryAvailable && <button type="button" className="r3-chip" onClick={onRestoreDraft}>Restore masked draft</button>}
+          </div>
+          {piiEnabled && !!inputText && <details className="r3-card text-xs"><summary>Preview text before sending {maskedCount ? `(${maskedCount} masked matches)` : '(no matches detected)'}</summary><p className="whitespace-pre-wrap break-words max-h-40 overflow-auto mt-2">{maskedPreview}</p><p className="mt-2 text-[var(--ink-muted)]">Edit the source above to redact anything missed.</p></details>}
+          {importedChat&&<p className="text-xs">Imported excerpt · verify will parse speaker roles before extraction. Edit or trim as needed.</p>}
+          <details className="text-xs" open={importedChat||undefined}><summary>WhatsApp chat options</summary><label className="block mt-2">Your display name (optional; separates freelancer and client)<input value={userSenderName} onChange={e=>onSenderName(e.target.value)} maxLength={64} className="r3-input block mt-1" placeholder="Name in exported chat" /></label></details>
+        </div>
         {validationHint && (
           <p className="mt-3 text-center text-[13px] text-[var(--missing)]" role="alert">
             {validationHint}
@@ -162,7 +179,7 @@ export default function StageEntry({
             <div className="min-w-0">
               <p className="text-[13.5px] font-semibold text-[var(--ink)]">{errorMessage}</p>
               <p className="text-[12.5px] mobile-read-13 text-[var(--ink-secondary)] mt-0.5">
-                The backend didn’t respond in time. Retry now or open a safe fallback brief so you can keep working.
+                Retry after checking the error, or open a safe fallback brief to continue manually.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">

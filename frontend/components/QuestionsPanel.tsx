@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ClientQuestion } from '@/types/brief';
 import InlineEditableText from './InlineEditableText';
+import { CopyMorphButton } from './Round3Tools';
 
 interface QuestionsPanelProps {
   questions: ClientQuestion[];
@@ -14,7 +15,7 @@ interface QuestionsPanelProps {
   onReorder: (fromIdx: number, toIdx: number) => void;
   onDelete: (id: string) => void;
   onAdd: () => void;
-  onCopyReply: () => void;
+  onCopyReply: () => Promise<boolean>;
 }
 
 export default function QuestionsPanel({
@@ -46,13 +47,12 @@ export default function QuestionsPanel({
           >
             + Add question
           </button>
-          <button
-            type="button"
-            onClick={onCopyReply}
-            className="px-3 py-1 rounded-lg bg-[var(--confirmed)] text-white text-[12.5px] font-medium hover:opacity-90 cursor-pointer"
+          <CopyMorphButton
+            onCopy={onCopyReply}
+            className="px-3 py-1 rounded-lg bg-[var(--confirmed)] text-[var(--on-confirmed)] text-[12.5px] font-medium hover:opacity-90 cursor-pointer"
           >
             Copy WhatsApp Reply
-          </button>
+          </CopyMorphButton>
         </div>
       </div>
 

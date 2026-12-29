@@ -392,3 +392,29 @@ def test_benign_no_idioms_do_not_block_valid_deliverable() -> None:
     res_real = apply_evidence_gate(src_real, draft_real)
     assert res_real.confirmed == []
     assert res_real.blocked_claims[0].reason == "NEGATION_IN_SOURCE_CLAUSE"
+
+
+def test_terminal_punctuation_does_not_inherit_unrelated_exclusion_or_uncertainty():
+    source = "Build a contact form. Budget ₹24k. No payment gateway. iOS is optional."
+    draft = LLMDraft(confirmed=[
+        DraftConfirmedItem(text="Build a contact form", quote="Build a contact form."),
+        DraftConfirmedItem(text="Budget ₹24k", quote="Budget ₹24k."),
+        DraftConfirmedItem(text="Exclude payment gateway", quote="No payment gateway.", polarity="negative", claim_type="exclusion"),
+        DraftConfirmedItem(text="iOS is included", quote="iOS is optional."),
+    ])
+    result = apply_evidence_gate(source, draft)
+    assert len(result.confirmed) == 3
+    assert not result.blocked_claims
+    assert len(result.unclear) == 1
+    assert all(not c.needs_judge for c in result.confirmed)
+
+
+def test_short_explicit_negative_evidence_is_valid_but_not_positive():
+    source = "Deliver 100 edited photos. No video."
+    draft = LLMDraft(confirmed=[
+        DraftConfirmedItem(text="Exclude video", quote="No video", claim_type="exclusion", polarity="negative"),
+        DraftConfirmedItem(text="Deliver video", quote="No video"),
+    ])
+    result = apply_evidence_gate(source, draft)
+    assert [c.text for c in result.confirmed] == ["Exclude video"]
+    assert len(result.blocked_claims) == 1

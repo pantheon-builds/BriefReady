@@ -77,7 +77,7 @@ export default function ParticleCanvas({ stage, phase, burstTick }: ParticleCanv
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let rafId: number | null = null;
 
     const initParticles = () => {
@@ -130,7 +130,7 @@ export default function ParticleCanvas({ stage, phase, burstTick }: ParticleCanv
       rafId = null;
       const w = window.innerWidth;
       const h = window.innerHeight;
-      if (stageRef.current === 'studio' || reducedMotion) {
+      if (stageRef.current === 'studio' || motionQuery.matches || document.hidden) {
         ctx.clearRect(0, 0, w, h);
         return;
       }
@@ -204,7 +204,7 @@ export default function ParticleCanvas({ stage, phase, burstTick }: ParticleCanv
     };
 
     const startLoop = () => {
-      if (!rafId && !reducedMotion && stageRef.current !== 'studio') {
+      if (!rafId && !motionQuery.matches && !document.hidden && stageRef.current !== 'studio') {
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -231,7 +231,19 @@ export default function ParticleCanvas({ stage, phase, burstTick }: ParticleCanv
     window.addEventListener('pointerleave', onLeave);
     window.addEventListener('touchend', onLeave);
 
+    const onVisibility=()=>{if(document.hidden){if(rafId)cancelAnimationFrame(rafId);rafId=null;}else startLoop();};
+    const onMotionChange = () => {
+      if (motionQuery.matches) {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = null;
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      } else startLoop();
+    };
+    motionQuery.addEventListener('change', onMotionChange);
+    document.addEventListener('visibilitychange',onVisibility);
     return () => {
+      motionQuery.removeEventListener('change', onMotionChange);
+      document.removeEventListener('visibilitychange',onVisibility);
       if (rafId) cancelAnimationFrame(rafId);
       startLoopRef.current = null;
       window.removeEventListener('resize', resize);

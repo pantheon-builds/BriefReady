@@ -294,7 +294,7 @@ def extract_brief(
     if caller is None or judge_caller is not None:
         elapsed_s = time.perf_counter() - overall_start
         remaining_s = total_budget_s - elapsed_s
-        judge_timeout_s = min(6.0, remaining_s) if remaining_s >= 1.0 else 0.0
+        judge_timeout_s = min(6.0, settings.llm_timeout_seconds, remaining_s) if remaining_s >= 1.0 else 0.0
         gated_result = apply_layer2_judge(
             gated_result,
             settings,
@@ -318,22 +318,20 @@ def extract_brief(
         )
 
     category_data = classify_project(original_request, override=rubric_override)
-    # Never report a superseded or unresolved competing budget as the current normalized value.
-    budget_conflicts = [c for c in conflicts if c.topic == "budget"]
-    if any(c.status == "unresolved" for c in budget_conflicts):
-        budget_data = None
-    elif budget_conflicts:
-        latest_budget = budget_conflicts[-1]
-        cur_idx = latest_budget.current_statement_index
-        cur_quote = (
-            latest_budget.statements[cur_idx].quote
-            if cur_idx is not None and 0 <= cur_idx < len(latest_budget.statements)
-            else original_request
-        )
-        budget_data = normalize_budget(cur_quote)
-    else:
-        budget_data = normalize_budget(original_request)
+    budget_data = normalize_budget(original_request)
     timeline_data = normalize_timeline(original_request)
+    # Never present the first of several conflicting terms as a final value.
+    # For a correction, normalize only the last explicitly corrected statement.
+    for conflict in conflicts:
+        if conflict.topic not in {"budget", "timeline"}:
+            continue
+        current = conflict.statements[conflict.current_statement_index].quote if (
+            conflict.status == "superseded" and conflict.current_statement_index is not None
+        ) else None
+        if conflict.topic == "budget":
+            budget_data = normalize_budget(current) if current else None
+        else:
+            timeline_data = normalize_timeline(current) if current else None
     readiness_data = assess_readiness(
         original_request,
         payload.get("confirmed", []),

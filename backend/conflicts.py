@@ -108,8 +108,8 @@ def _build_conflict(
     if len(distinct_values) < 2:
         return None
 
-    first = entries[0]
-    latest = next(e for e in reversed(entries) if e[2] != first[2])
+    latest = entries[-1]
+    first = next(e for e in reversed(entries[:-1]) if e[2] != latest[2])
     pair = [first, latest]
 
     statements = [
@@ -117,14 +117,14 @@ def _build_conflict(
             message_id=mid,
             quote=quote,
             value=val,
-            span=resolve_quote_span(quote, messages),
+            span=resolve_quote_span(quote, [m for m in messages if m.id == mid]),
         )
         for mid, quote, val, _corr in pair
     ]
     role_by_id = {(m.id or f"msg_{i}"): m.sender.strip().casefold() for i, m in enumerate(messages, start=1)}
     latest_role = role_by_id.get(latest[0], "client")
     # Only client messages may supersede prior terms; freelancer counter-offers stay unresolved.
-    is_correction = latest[3] and latest_role != "freelancer"
+    is_correction = latest[3] and latest_role == "client"
     if is_correction:
         return ConflictItem(
             id=conflict_id,
