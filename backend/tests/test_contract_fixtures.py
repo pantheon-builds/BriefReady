@@ -95,8 +95,10 @@ def test_round3_full_contract_and_pii_placeholder_passthrough(caplog) -> None:
     assert validated.project_classification is not None
     assert validated.project_classification.category == "web"
     assert validated.normalized_budget is not None
+    assert validated.normalized_budget.amount == 25000.0
     assert validated.readiness is not None
     assert validated.readiness.score <= 69
+    assert validated.readiness.unresolved_conflict_count == 0
 
     # Zero-body / zero-PII logging invariant.
     assert "[EMAIL_1]" not in caplog.text

@@ -190,6 +190,7 @@ class ReadinessAssessment(_StrictModel):
     open_fields: list[str] = Field(default_factory=list)
     blockers: list[str] = Field(default_factory=list)
     scoring: str = Field(min_length=1)
+    unresolved_conflict_count: int = Field(default=0, ge=0)
 
 
 # --- Untrusted LLM draft schema (sent to Gemini; excludes server-owned IDs/spans/scores) ---

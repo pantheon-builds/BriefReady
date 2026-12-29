@@ -217,6 +217,13 @@ def extract_brief(
 
     invoke = caller or _call_gemini
     max_attempts = 1 + settings.llm_max_retries
+    overall_start = time.perf_counter()
+    # Reserve total wall-clock budget for extraction + optional retry + Layer 2 judge.
+    total_budget_s = (
+        settings.llm_timeout_seconds
+        + (settings.llm_retry_backoff_seconds + settings.llm_retry_timeout_seconds if settings.llm_max_retries > 0 else 0.0)
+        + 6.0
+    )
     last_message = (
         "Automated extraction is temporarily unavailable. "
         "No unverified claims were marked Confirmed. Review your original request and retry."
@@ -285,8 +292,14 @@ def extract_brief(
 
     # Layer 2 judge runs only for live calls (caller is None) or explicitly injected judge_caller.
     if caller is None or judge_caller is not None:
+        elapsed_s = time.perf_counter() - overall_start
+        remaining_s = total_budget_s - elapsed_s
+        judge_timeout_s = min(6.0, remaining_s) if remaining_s >= 1.0 else 0.0
         gated_result = apply_layer2_judge(
-            gated_result, settings, judge_caller=judge_caller
+            gated_result,
+            settings,
+            judge_caller=judge_caller,
+            timeout_seconds=judge_timeout_s,
         )
 
     payload = gated_result.model_dump()
@@ -305,10 +318,28 @@ def extract_brief(
         )
 
     category_data = classify_project(original_request, override=rubric_override)
-    budget_data = normalize_budget(original_request)
+    # Never report a superseded or unresolved competing budget as the current normalized value.
+    budget_conflicts = [c for c in conflicts if c.topic == "budget"]
+    if any(c.status == "unresolved" for c in budget_conflicts):
+        budget_data = None
+    elif budget_conflicts:
+        latest_budget = budget_conflicts[-1]
+        cur_idx = latest_budget.current_statement_index
+        cur_quote = (
+            latest_budget.statements[cur_idx].quote
+            if cur_idx is not None and 0 <= cur_idx < len(latest_budget.statements)
+            else original_request
+        )
+        budget_data = normalize_budget(cur_quote)
+    else:
+        budget_data = normalize_budget(original_request)
     timeline_data = normalize_timeline(original_request)
     readiness_data = assess_readiness(
-        original_request, payload.get("confirmed", []), prioritized_missing, category_data["category"]
+        original_request,
+        payload.get("confirmed", []),
+        prioritized_missing,
+        category_data["category"],
+        unresolved_conflicts=unresolved_count,
     )
     # Suggestions are explicitly separated from facts and carry no source-evidence status.
     suggestions = (

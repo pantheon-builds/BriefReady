@@ -152,3 +152,49 @@ def test_extract_brief_wires_layer2_judge_end_to_end() -> None:
     assert out.gate_stats is not None
     assert out.gate_stats.confirmed_verified_count == 0
     assert out.gate_stats.blocked_claims_count == 1
+
+
+def test_judge_skipped_when_total_timeout_budget_exhausted() -> None:
+    called = []
+    brief = _make_gray_brief()
+
+    def _caller(_payload: str, _settings: Settings, _timeout: float) -> str:
+        called.append(True)
+        return "{}"
+
+    out = apply_layer2_judge(
+        brief, Settings(gemini_api_key="k"), judge_caller=_caller, timeout_seconds=0.0
+    )
+    assert called == []
+    assert out.confirmed == []
+    assert all(u.reason == "JUDGE_UNAVAILABLE" for u in out.unclear)
+
+
+def test_unresolved_budget_conflict_clears_normalized_budget_and_blocks_readiness() -> None:
+    msgs = [
+        ClientMessage(id="m001", sender="client", text="Budget is ₹20k. Build a website."),
+        ClientMessage(id="m002", sender="client", text="Budget is ₹35k."),
+    ]
+
+    def _draft_caller(_text: str, _settings: Settings, _timeout: float) -> str:
+        return json.dumps(
+            {
+                "confirmed": [{"text": "Build a website", "quote": "Build a website"}],
+                "unclear": [],
+                "missing": [],
+                "checklist": [],
+                "questions": [],
+            }
+        )
+
+    out = extract_brief(
+        "\n".join(m.text for m in msgs),
+        Settings(gemini_api_key="test-key"),
+        messages=msgs,
+        caller=_draft_caller,
+        sleep_fn=lambda _: None,
+    )
+    assert out.normalized_budget is None
+    assert out.readiness is not None
+    assert out.readiness.unresolved_conflict_count == 1
+    assert any("unresolved client instruction conflict" in b for b in out.readiness.blockers)

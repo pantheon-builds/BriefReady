@@ -145,14 +145,30 @@ def _has_any(text: str, terms: tuple[str, ...]) -> bool:
     return any(term in low for term in terms)
 
 
+def _is_excluded_or_negative(item: dict[str, Any]) -> bool:
+    if str(item.get("polarity") or "").casefold() == "negative":
+        return True
+    if str(item.get("claim_type") or "").casefold() == "exclusion":
+        return True
+    text = f"{item.get('text', '')} {item.get('quote', '')}"
+    return bool(re.search(r"(?i)\b(?:not\s+needed|exclude|excluded|don'?t\s+(?:need|want)|do\s+not\s+(?:need|want))\b", text))
+
+
 def assess_readiness(
     source: str,
     confirmed: list[dict[str, Any]],
     missing: list[dict[str, Any]],
     category: str,
+    unresolved_conflicts: int = 0,
 ) -> dict[str, Any]:
-    facts = " ".join(str(x.get("text", "")) for x in confirmed).casefold()
-    combined = f"{source.casefold()} {facts}"
+    # Score strictly from verified positive confirmed claims — never raw/uncertain/excluded text.
+    verified_parts = [
+        f"{x.get('text', '')} {x.get('quote', '')}"
+        for x in confirmed
+        if not _is_excluded_or_negative(x)
+    ]
+    verified_text = " ".join(verified_parts)
+    combined = verified_text.casefold()
     rubric = CATEGORY_RUBRICS.get(category, CATEGORY_RUBRICS["unknown"])
     has_flows = _has_any(combined, ("login", "signup", "booking", "checkout", "payment", "order", "flow", "workflow"))
     checks = {
@@ -161,8 +177,8 @@ def assess_readiness(
         "content_and_assets": _has_any(combined, ("logo", "content", "copy", "image", "asset", "brochure", "provided")),
         "responsive_constraints": _has_any(combined, ("responsive", "mobile", "browser", "android", "ios", "device", "constraint")),
         "acceptance_criteria": _has_any(combined, ("acceptance", "approve", "approved", "success criteria", "revision")),
-        "budget": normalize_budget(source) is not None,
-        "timeline": normalize_timeline(source) is not None,
+        "budget": normalize_budget(verified_text) is not None,
+        "timeline": normalize_timeline(verified_text) is not None,
         "platforms": _has_any(combined, ("android", "ios", "iphone", "both platforms")),
         "core_flows": has_flows,
         "core_workflows": has_flows,
@@ -191,6 +207,10 @@ def assess_readiness(
         blockers.append("Confirm the budget or budget range.")
     if not (checks["acceptance_criteria"] or checks["approval_criteria"]):
         blockers.append("Agree on acceptance and approval criteria.")
+    if unresolved_conflicts > 0:
+        blockers.append(
+            f"Resolve {unresolved_conflicts} unresolved client instruction conflict(s) before approval."
+        )
 
     raw_score = round(100 * len(passed) / max(1, len(applicable)))
     # Cap score while blockers remain so an incomplete brief never looks ready.
@@ -201,7 +221,8 @@ def assess_readiness(
         "validated_fields": passed,
         "open_fields": [key for key in applicable if key not in passed],
         "blockers": list(dict.fromkeys(blockers)),
-        "scoring": "deterministic rubric; validated source indicators only (capped at 69 while blockers remain)",
+        "unresolved_conflict_count": max(0, int(unresolved_conflicts)),
+        "scoring": "deterministic rubric; verified positive confirmed claims only (capped at 69 while blockers remain)",
     }
 
 

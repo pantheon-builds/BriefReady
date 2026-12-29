@@ -31,9 +31,19 @@ uvicorn main:app --reload --workers 1 --no-access-log
 
 Run tests:
 ```bash
-python -m pytest backend/tests/ backend/ai_ml/tests/ -v
+python -m pytest tests/ ai_ml/tests/ -v
 python -m ai_ml.evaluation.evaluator
 ```
+
+## Google Gemini SDK
+
+The official `google-genai` SDK is a required backend dependency and is declared in `requirements.txt` (`>=2.0,<3.0`). From the `backend/` directory, install it with `python -m pip install -r requirements.txt`. Verify the active environment with:
+
+```bash
+python -c "from google import genai; from google.genai import errors, types; import importlib.metadata as m; print(m.version('google-genai'))"
+```
+
+See [`ROUND3_GEMINI_SETUP.md`](ROUND3_GEMINI_SETUP.md) for troubleshooting and Railway setup.
 
 ## API Examples
 

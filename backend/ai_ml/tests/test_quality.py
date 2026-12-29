@@ -37,11 +37,30 @@ def test_readiness_caps_score_while_blockers_remain_and_handles_saas_workflows()
         "Build a SaaS platform with admin and customer roles, login workflow, "
         "Stripe API integration, security compliance, and acceptance criteria."
     )
-    result = assess_readiness(text, [], [], "saas")
+    result = assess_readiness(
+        text,
+        [{"text": text, "quote": text, "polarity": "positive"}],
+        [],
+        "saas",
+    )
     assert "core_workflows" in result["validated_fields"]
     assert result["blockers"]
     assert result["score"] <= 69
     assert result["label"] == "needs_clarification"
+
+
+def test_readiness_ignores_unconfirmed_and_excluded_raw_text():
+    raw = "Maybe build a website with Stripe payment gateway and ₹20k budget, NOT a mobile app."
+    result = assess_readiness(
+        raw,
+        [{"text": "Not a mobile app", "quote": "NOT a mobile app", "polarity": "negative", "claim_type": "exclusion"}],
+        [],
+        "web",
+    )
+    assert result["score"] == 0
+    assert result["validated_fields"] == []
+    assert "Confirm the budget or budget range." in result["blockers"]
+    assert "Define the core project scope." in result["blockers"]
 
 
 def test_classification_uses_word_boundaries():

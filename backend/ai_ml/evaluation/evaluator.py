@@ -37,5 +37,74 @@ def run_input_safety_checks() -> dict:
     }
 
 
+def run_quality_checks() -> dict:
+    """Run deterministic Round 3 quality checks without external model/API calls.
+
+    These checks validate routing, conservative normalization, conflict-aware
+    readiness, and the extraction policy text. They are not an LLM accuracy score.
+    """
+    from ai_ml.prompt import SYSTEM_INSTRUCTION
+    from ai_ml.quality import assess_readiness, classify_project, normalize_budget, normalize_timeline
+    from conflicts import detect_conflicts
+    from schemas import ClientMessage
+
+    checks: dict[str, bool] = {}
+    category_cases = {
+        "web": "Build a website for the client.",
+        "mobile": "Create an Android app for customers.",
+        "branding": "Develop a brand identity and logo.",
+        "saas": "Build a multi-tenant SaaS platform.",
+    }
+    for category, source in category_cases.items():
+        checks[f"classification_{category}"] = classify_project(source)["category"] == category
+    checks["classification_mixed_requires_confirmation"] = (
+        classify_project("Build a website and Android app")["category"] == "unknown"
+        and classify_project("Build a website and Android app")["requires_user_confirmation"]
+    )
+    checks["hinglish_web_classification"] = classify_project("Bhai ek website chahiye")["category"] == "web"
+    budget = normalize_budget("Budget around ₹18k")
+    checks["approximate_budget_preserved"] = bool(
+        budget and budget["amount"] == 18000 and budget["is_approximate"] and budget["original_text"] == "₹18k"
+    )
+    timeline = normalize_timeline("Launch before Diwali")
+    checks["relative_timeline_not_invented"] = bool(
+        timeline and timeline["normalized_date"] is None and timeline["is_ambiguous"]
+    )
+    msgs = [
+        ClientMessage(id="m001", sender="client", text="Need 5 pages."),
+        ClientMessage(id="m002", sender="client", text="Need 8 pages."),
+    ]
+    conflicts = detect_conflicts(msgs)
+    readiness = assess_readiness(
+        "Build a website with 5 pages and 8 pages",
+        [{"text": "Build a website", "quote": "Build a website", "polarity": "positive"}],
+        [],
+        "web",
+        unresolved_conflicts=sum(c.status == "unresolved" for c in conflicts),
+    )
+    checks["unresolved_conflict_blocks_readiness"] = (
+        bool(conflicts)
+        and readiness["unresolved_conflict_count"] == 1
+        and any("unresolved client instruction conflict" in item for item in readiness["blockers"])
+        and readiness["score"] <= 69
+    )
+    policy_terms = (
+        "tentative", "conditional", "excluded", "suggestions", "acceptance criteria",
+        "hinglish", "corrections", "unresolved", "quote", "source_msg_ids", "delegated",
+    )
+    checks["prompt_covers_round3_boundaries"] = all(
+        term.casefold() in SYSTEM_INSTRUCTION.casefold() for term in policy_terms
+    )
+    passed = sum(checks.values())
+    return {
+        "suite": "round3_deterministic_quality",
+        "total": len(checks),
+        "passed": passed,
+        "failed": [name for name, ok in checks.items() if not ok],
+        "pass_rate": round(passed / len(checks), 4) if checks else 0.0,
+        "scope_note": "Offline deterministic checks only; no Gemini extraction accuracy is claimed.",
+    }
+
+
 if __name__ == "__main__":
-    print(run_input_safety_checks())
+    print({"input_safety": run_input_safety_checks(), "quality": run_quality_checks()})

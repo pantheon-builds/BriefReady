@@ -161,26 +161,30 @@ def apply_layer2_judge(
     timeout_s = timeout_seconds if timeout_seconds is not None else min(6.0, settings.llm_timeout_seconds)
     invoke = judge_caller or _call_gemini_judge
 
-    verdict_map: dict[str, JudgeVerdict] | None = None
-    start = time.perf_counter()
-    try:
-        raw_text = invoke(payload_json, settings, timeout_s)
-        parsed = JudgeBatchResponse.model_validate_json(raw_text)
-        verdict_map = {entry.claim_id: entry.verdict for entry in parsed.verdicts}
-        duration_ms = (time.perf_counter() - start) * 1000
-        logger.info(
-            "judge_batch_size=%d outcome=success duration_ms=%.1f",
-            len(gray_items),
-            duration_ms,
-        )
-    except Exception as exc:
-        duration_ms = (time.perf_counter() - start) * 1000
-        logger.warning(
-            "judge_batch_size=%d outcome=error error_type=%s duration_ms=%.1f",
-            len(gray_items),
-            type(exc).__name__,
-            duration_ms,
-        )
+    if timeout_s <= 0:
+        logger.warning("judge_batch_size=%d outcome=skipped reason=budget_exhausted", len(gray_items))
+        verdict_map = None
+    else:
+        verdict_map = None
+        start = time.perf_counter()
+        try:
+            raw_text = invoke(payload_json, settings, timeout_s)
+            parsed = JudgeBatchResponse.model_validate_json(raw_text)
+            verdict_map = {entry.claim_id: entry.verdict for entry in parsed.verdicts}
+            duration_ms = (time.perf_counter() - start) * 1000
+            logger.info(
+                "judge_batch_size=%d outcome=success duration_ms=%.1f",
+                len(gray_items),
+                duration_ms,
+            )
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - start) * 1000
+            logger.warning(
+                "judge_batch_size=%d outcome=error error_type=%s duration_ms=%.1f",
+                len(gray_items),
+                type(exc).__name__,
+                duration_ms,
+            )
 
     kept_confirmed: list[ConfirmedItem] = []
     updated_unclear = list(gated.unclear)
