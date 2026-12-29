@@ -117,6 +117,7 @@ def normalize_timeline(source: str) -> dict[str, Any] | None:
     # Do not interpret ambiguous numeric dates or relative phrases as calendar dates.
     patterns = [
         r"(?i)\b(?:by|before|until|deadline(?: is)?|launch(?: by)?)\s+([^.!?;\n]{2,55})",
+        r"(?i)\b(?:in|within|done\s+in|deliver(?:ed|y)?\s+in)\s+\d+\s*(?:day|days|week|weeks|month|months)(?:\s+max)?\b",
         r"(?i)\b(?:ASAP|soon|next week|next month|this weekend|end of (?:the )?month)\b",
     ]
     for pattern in patterns:
@@ -172,7 +173,13 @@ def assess_readiness(
     rubric = CATEGORY_RUBRICS.get(category, CATEGORY_RUBRICS["unknown"])
     has_flows = _has_any(combined, ("login", "signup", "booking", "checkout", "payment", "order", "flow", "workflow"))
     checks = {
-        "scope": _has_any(combined, ("build", "create", "develop", "website", "app", "platform", "design")),
+        "scope": _has_any(
+            combined,
+            (
+                "build", "create", "develop", "website", "landing page", "app",
+                "platform", "design", "redesign", "store", "portal", "dashboard",
+            ),
+        ),
         "pages_or_features": _has_any(combined, ("page", "feature", "form", "checkout", "dashboard", "screen", "module")),
         "content_and_assets": _has_any(combined, ("logo", "content", "copy", "image", "asset", "brochure", "provided")),
         "responsive_constraints": _has_any(combined, ("responsive", "mobile", "browser", "android", "ios", "device", "constraint")),
