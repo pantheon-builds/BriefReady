@@ -419,3 +419,21 @@ def test_trailing_period_quote_does_not_bleed_into_hedged_neighbor_sentence() ->
     ]
     assert [u.text for u in res.unclear] == ["Blog section", "Budget around 18k"]
     assert all(u.reason == "UNCERTAINTY_IN_SOURCE_CLAUSE" for u in res.unclear)
+
+
+def test_multicomma_quote_with_period_does_not_bleed_into_next_negated_sentence() -> None:
+    src = (
+        "Create a portfolio website for a photographer with 3 pages: Home, Gallery, Contact form. "
+        "No login required and zero bugs expected."
+    )
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Portfolio website with Home, Gallery, and Contact form",
+                quote="Create a portfolio website for a photographer with 3 pages: Home, Gallery, Contact form.",
+            )
+        ]
+    )
+    res = apply_evidence_gate(src, draft)
+    assert len(res.confirmed) == 1
+    assert res.blocked_claims == []

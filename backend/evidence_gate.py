@@ -129,12 +129,11 @@ def _find_source_clause(msg_text: str, quote: str) -> str:
         if stripped_q and stripped_q in _strip_zero_width(clause).casefold():
             return clause
     # Fallback when the quote itself spans punctuation: expand only to enclosing sentence bounds.
-    idx = msg_text.casefold().find(raw_q) if raw_q else -1
+    idx = msg_text.casefold().find(stripped_q) if stripped_q else -1
     if idx >= 0:
         left_candidates = [msg_text.rfind(sep, 0, idx) for sep in (".", ";", "!", "?", "\n")]
         start = max(left_candidates) + 1
-        end_pos = idx + len(raw_q)
-        # Skip trailing punctuation inside the quote itself when searching right bound.
+        end_pos = idx + len(stripped_q)
         right_hits = [pos for sep in (".", ";", "!", "?", "\n") if (pos := msg_text.find(sep, end_pos)) != -1]
         end = min(right_hits) if right_hits else len(msg_text)
         return msg_text[start:end].strip()
