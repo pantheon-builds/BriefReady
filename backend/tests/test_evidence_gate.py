@@ -418,3 +418,30 @@ def test_short_explicit_negative_evidence_is_valid_but_not_positive():
     result = apply_evidence_gate(source, draft)
     assert [c.text for c in result.confirmed] == ["Exclude video"]
     assert len(result.blocked_claims) == 1
+
+
+def test_trailing_period_quote_does_not_bleed_into_hedged_neighbor_sentence() -> None:
+    src = (
+        "Bhai ek modern website banwani hai apne streetwear brand ke liye. "
+        "Clean design chahiye, product showcase page, WhatsApp order button, aur ek contact form. "
+        "Maybe blog section bhi add kar dena agar time ho. "
+        "Budget around ₹18k hai aur Diwali se pehle live chahiye."
+    )
+    draft = LLMDraft(
+        confirmed=[
+            DraftConfirmedItem(
+                text="Modern website for streetwear brand",
+                quote="Bhai ek modern website banwani hai apne streetwear brand ke liye.",
+            ),
+            DraftConfirmedItem(text="Contact form", quote="aur ek contact form."),
+            DraftConfirmedItem(text="Blog section", quote="Maybe blog section bhi add kar dena agar time ho."),
+            DraftConfirmedItem(text="Budget around 18k", quote="Budget around ₹18k hai"),
+        ]
+    )
+    res = apply_evidence_gate(src, draft)
+    assert [c.text for c in res.confirmed] == [
+        "Modern website for streetwear brand",
+        "Contact form",
+    ]
+    assert [u.text for u in res.unclear] == ["Blog section", "Budget around 18k"]
+    assert all(u.reason == "UNCERTAINTY_IN_SOURCE_CLAUSE" for u in res.unclear)

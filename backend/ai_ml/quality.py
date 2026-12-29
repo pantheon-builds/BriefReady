@@ -6,6 +6,7 @@ never promotes model suggestions or inferred details to confirmed facts.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from ai_ml.rubrics import CATEGORY_RUBRICS
@@ -113,10 +114,45 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
     }
 
 
+_MONTHS = {
+    name: month for month, names in enumerate((
+        ("jan", "january"), ("feb", "february"), ("mar", "march"),
+        ("apr", "april"), ("may",), ("jun", "june"), ("jul", "july"),
+        ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"),
+        ("nov", "november"), ("dec", "december"),
+    ), 1) for name in names
+}
+
+
+def _explicit_calendar_date(raw: str) -> tuple[str | None, bool]:
+    """Normalize only a complete, standalone date; never infer a year or choose an alternative."""
+    iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    if iso:
+        year, month, day = map(int, iso.groups())
+    else:
+        day_first = re.fullmatch(r"(\d{1,2})\s+([a-z]+)\s+(\d{4})", raw, re.I)
+        month_first = re.fullmatch(r"([a-z]+)\s+(\d{1,2}),?\s+(\d{4})", raw, re.I)
+        if day_first:
+            d, name, y = day_first.groups()
+        elif month_first:
+            name, d, y = month_first.groups()
+        else:
+            return None, False
+        month = _MONTHS.get(name.casefold(), 0)
+        if not month:
+            return None, False
+        year, day = int(y), int(d)
+    try:
+        return date(year, month, day).isoformat(), False
+    except ValueError:
+        return None, True
+
+
 def normalize_timeline(source: str) -> dict[str, Any] | None:
     # Do not interpret ambiguous numeric dates or relative phrases as calendar dates.
     patterns = [
         r"(?i)\b(?:by|before|until|deadline(?: is)?|launch(?: by)?)\s+([^.!?;\n]{2,55})",
+        r"(?i)\b(?:in|within|done\s+in|deliver(?:ed|y)?\s+in)\s+\d+\s*(?:day|days|week|weeks|month|months)(?:\s+max)?\b",
         r"(?i)\b(?:ASAP|soon|next week|next month|this weekend|end of (?:the )?month)\b",
     ]
     for pattern in patterns:
@@ -131,10 +167,11 @@ def normalize_timeline(source: str) -> dict[str, Any] | None:
                     raw,
                 )
             )
+            normalized, invalid = _explicit_calendar_date(raw)
             return {
                 "original_text": raw,
-                "normalized_date": None,
-                "is_ambiguous": not explicit,
+                "normalized_date": normalized,
+                "is_ambiguous": not explicit or invalid,
                 "kind": "explicit_date" if explicit else "relative_or_vague",
             }
     return None
@@ -172,7 +209,13 @@ def assess_readiness(
     rubric = CATEGORY_RUBRICS.get(category, CATEGORY_RUBRICS["unknown"])
     has_flows = _has_any(combined, ("login", "signup", "booking", "checkout", "payment", "order", "flow", "workflow"))
     checks = {
-        "scope": _has_any(combined, ("build", "create", "develop", "website", "app", "platform", "design")),
+        "scope": _has_any(
+            combined,
+            (
+                "build", "create", "develop", "website", "landing page", "app",
+                "platform", "design", "redesign", "store", "portal", "dashboard",
+            ),
+        ),
         "pages_or_features": _has_any(combined, ("page", "feature", "form", "checkout", "dashboard", "screen", "module")),
         "content_and_assets": _has_any(combined, ("logo", "content", "copy", "image", "asset", "brochure", "provided")),
         "responsive_constraints": _has_any(combined, ("responsive", "mobile", "browser", "android", "ios", "device", "constraint")),
