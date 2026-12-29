@@ -430,7 +430,7 @@ def apply_evidence_gate(
                 continue
 
         # Step 4: Full-clause negation & uncertainty (EN + Hinglish).
-        if _has_uncertainty(clause) or _has_uncertainty(raw_quote):
+        if item.polarity == "uncertain" or _has_uncertainty(clause) or _has_uncertainty(raw_quote):
             downgraded_uncertain += 1
             verified_unclear.append(
                 UnclearItem(
@@ -478,8 +478,22 @@ def apply_evidence_gate(
             )
             continue
 
-        # Step 5: Indian currency & numeric exact match.
-        source_text_pool = " ".join(msg_by_id[mid].text for mid in active_ids if mid in msg_by_id)
+        if item.polarity == "negative" and not _has_clause_negation(clause, raw_quote):
+            blocked_claims.append(
+                BlockedClaim(
+                    id=f"blk_{len(blocked_claims) + 1}",
+                    claim=item.text,
+                    reason="NEGATIVE_CLAIM_WITHOUT_NEGATION",
+                    reason_codes=["NEGATIVE_CLAIM_WITHOUT_NEGATION"],
+                    source_msg_ids=active_ids,
+                )
+            )
+            continue
+
+        # Step 5: Indian currency & numeric exact match. A number elsewhere
+        # in the same message (especially a superseded budget) cannot support
+        # a different source clause.
+        source_text_pool = clause
         claim_nums = _extract_canonical_numbers(item.text)
         if claim_nums:
             source_nums = _extract_canonical_numbers(source_text_pool)

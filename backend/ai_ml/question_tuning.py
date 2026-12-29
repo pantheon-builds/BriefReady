@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 PRIORITY_ORDER = {"blocker": 0, "high": 1, "medium": 2, "low": 3}
@@ -21,3 +22,15 @@ def tune_questions(draft: dict[str, Any], limit: int = 5) -> list[dict[str, str]
         cleaned.append({"priority": priority, "question": question})
     cleaned.sort(key=lambda item: PRIORITY_ORDER[item["priority"]])
     return cleaned[:max(0, limit)]
+
+
+def is_redundant_budget_question(question: str) -> bool:
+    """Only generic budget questions are redundant; preserve tax/payment/scope clarifications."""
+    cleaned = question.strip().rstrip("?.!").casefold()
+    return bool(re.fullmatch(
+        r"(?:what is (?:the |your |our )?(?:final |current |exact )?budget|"
+        r"(?:can|could) you confirm (?:the |your )?(?:final |current |exact )?budget|"
+        r"(?:please )?confirm (?:the |your )?(?:final |current |exact )?budget|"
+        r"which budget is current)",
+        cleaned,
+    ))
