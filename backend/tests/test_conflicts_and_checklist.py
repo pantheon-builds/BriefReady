@@ -196,3 +196,13 @@ def test_freelancer_counter_offer_never_supersedes_client_budget() -> None:
     assert conflicts[0].kind == "contradiction"
     assert conflicts[0].status == "unresolved"
     assert conflicts[0].superseded_by is None
+
+
+def test_do_not_include_triggers_deliverable_conflict() -> None:
+    conflicts = detect_conflicts([
+        ClientMessage(id="m001", sender="client", text="Build a website with blog and dark mode. Budget ₹30k."),
+        ClientMessage(id="m002", sender="client", text="Do not include blog in this phase."),
+    ])
+    assert len(conflicts) == 1
+    assert conflicts[0].topic == "deliverables"
+    assert conflicts[0].status == "unresolved"

@@ -100,7 +100,7 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
         return {
             "original_text": f"{bare.group(1)}{bare.group(2)}",
             "currency": "INR",
-            "amount": val * mult,
+            "amount": round(val * mult, 2),
             "range": None,
             "is_range": False,
             "is_approximate": approximate,
@@ -119,7 +119,7 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
             if unit in {"cr", "crore", "crores"}
             else 1
         )
-        low *= multiplier
+        low = round(low * multiplier, 2)
         high = None
         if match.group(3):
             high = float(match.group(3).replace(",", ""))
@@ -133,7 +133,7 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
                 if high_unit in {"cr", "crore", "crores"}
                 else 1
             )
-            high *= high_mult
+            high = round(high * high_mult, 2)
         amount = low if high is None else None
         value_range = [low, high] if high is not None else None
     else:

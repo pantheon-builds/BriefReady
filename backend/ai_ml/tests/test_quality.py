@@ -124,6 +124,11 @@ def test_normalize_budget_without_currency_symbol():
     assert b is not None
     assert b["amount"] == 150000.0
     assert b["currency"] == "INR"
+    # Guard IEEE-754 float artifact (1.1 * 100000 == 110000.00000000001).
+    b11 = normalize_budget("Budget ₹1.1L.")
+    assert b11 is not None
+    assert b11["amount"] == 110000.0
+    assert str(b11["amount"]) == "110000.0"
 
 
 def test_negations_do_not_hide_unrelated_positive_scope():

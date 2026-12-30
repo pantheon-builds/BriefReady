@@ -46,7 +46,7 @@ _NEGATION_TOKENS = frozenset(
     }
 )
 _NEGATION_PHRASES_RE = re.compile(
-    r"(?i)\b(?:don'?t\s+(?:need|want)|do\s+not\s+(?:need|want)|not\s+needed|no\s+need\s+for)\b"
+    r"(?i)\b(?:don'?t\s+(?:need|want|include)|do\s+not\s+(?:need|want|include)|not\s+needed|no\s+need\s+for)\b"
 )
 # Harmless quality/reassurance idioms whose "no" never negates an adjacent deliverable.
 _BENIGN_NO_IDIOMS_RE = re.compile(

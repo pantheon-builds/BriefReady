@@ -50,7 +50,7 @@ _DELIVERABLE_TERMS = (
     "newsletter",
 )
 _EXCLUDE_PREFIX_RE = re.compile(
-    r"(?i)\b(?:don'?t need|do not need|don'?t want|do not want|no need for|"
+    r"(?i)\b(?:don'?t (?:need|want|include)|do not (?:need|want|include)|no need for|"
     r"not needed|exclude|skip|remove|drop|cancel|without|no)\b"
 )
 
