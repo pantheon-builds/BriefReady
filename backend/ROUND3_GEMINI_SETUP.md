@@ -4,14 +4,14 @@ The backend uses Google's official `google-genai` Python SDK in `llm_adapter.py`
 
 ## Install
 
-Use Python 3.10 or newer. From this `backend/` directory, create/activate your virtual environment, then run:
+Use Python 3.12 for the tested release configuration. From this `backend/` directory, create/activate your virtual environment, then run:
 
 ```bash
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` intentionally constrains `google-genai` to `>=2.0,<3.0`. The project code is maintained against the SDK 2.x API; do not remove this dependency or let the resolver upgrade it to SDK 3.x without a compatibility review.
+`requirements.txt` intentionally constrains `google-genai` to `>=2.0,<3.0`. The release constraints pin the exact tested 2.x SDK and runtime dependency versions. Do not upgrade these without a compatibility review.
 
 ## Verify the SDK import
 
@@ -40,4 +40,4 @@ Set the Railway service root directory to `backend`. Build command:
 pip install -r requirements.txt
 ```
 
-Start command remains the one in `Procfile`. Add `GEMINI_API_KEY` and `GEMINI_MODEL` in Railway Variables; never commit the key into the repository.
+Use the guarded start command in `Procfile`. Set `APP_ENV=production`, exact HTTPS `CORS_ORIGINS`, `GEMINI_API_KEY` and the explicitly verified `GEMINI_MODEL` in Railway Variables; never commit the key. See the [release runbook](../qa/RELEASE_READINESS.md).

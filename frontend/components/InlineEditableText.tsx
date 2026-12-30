@@ -53,7 +53,8 @@ export default function InlineEditableText({
   return (
     <div
       ref={ref}
-      contentEditable
+      role="textbox" aria-label={placeholder} aria-multiline="true"
+      contentEditable="plaintext-only"
       suppressContentEditableWarning
       data-placeholder={placeholder}
       onInput={(e) => {

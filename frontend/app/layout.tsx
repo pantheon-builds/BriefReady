@@ -1,29 +1,34 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Instrument_Serif, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
-const inter = Inter({
-  subsets: ['latin'],
+// Same font families, locally bundled to keep builds independent of Google Fonts availability.
+const inter = localFont({
+  src: './fonts/inter-latin-wght-normal.woff2',
+  weight: '100 900',
   variable: '--font-inter',
   display: 'swap',
 });
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ['latin'],
-  weight: '400',
-  style: ['normal', 'italic'],
+const instrumentSerif = localFont({
+  src: [
+    { path: './fonts/instrument-serif-latin-400-normal.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/instrument-serif-latin-400-italic.woff2', weight: '400', style: 'italic' },
+  ],
   variable: '--font-instrument-serif',
   display: 'swap',
 });
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
+const jetbrainsMono = localFont({
+  src: './fonts/jetbrains-mono-latin-wght-normal.woff2',
+  weight: '100 800',
   variable: '--font-jetbrains-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://briefready-wheat-nine.vercel.app'),
   title: 'BriefReady — Verified Project Briefs',
+  openGraph: { title: 'BriefReady — Verified Project Briefs', description: 'Turn messy client conversations into evidence-backed project briefs.', type: 'website' },
+  twitter: { card: 'summary_large_image' },
   description:
     'Turn messy client conversations into exact-quote verified project briefs, deliverables checklists, and prioritized client questions. Zero login, stateless.',
 };

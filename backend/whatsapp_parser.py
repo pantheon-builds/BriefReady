@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -176,7 +177,7 @@ def parse_whatsapp_chat(raw: str, *, user_sender_name: str | None = None) -> Wha
 
 
 def _is_safe_zip_member(filename: str) -> bool:
-    if filename.startswith("/") or filename.startswith("\\"):
+    if filename.startswith("/") or filename.startswith("\\") or re.match(r"^[A-Za-z]:", filename):
         return False
     posix = PurePosixPath(filename.replace("\\", "/"))
     if any(part == ".." for part in posix.parts):
@@ -200,6 +201,8 @@ def extract_chat_text_from_zip(
         raise ValueError("Uploaded file is not a valid ZIP archive.") from exc
 
     with archive:
+        if len(archive.infolist()) > 1000:
+            raise ValueError("ZIP contains too many entries.")
         txt_members = [
             info
             for info in archive.infolist()
@@ -215,17 +218,22 @@ def extract_chat_text_from_zip(
         if target.file_size > max_extracted_bytes:
             raise ValueError("Extracted WhatsApp chat exceeds the 15 MB limit.")
 
+        if target.flag_bits & 1:
+            raise ValueError("Encrypted ZIP entries are not supported.")
         chunks: list[bytes] = []
         total = 0
-        with archive.open(target, "r") as handle:
-            while True:
-                chunk = handle.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_extracted_bytes:
-                    raise ValueError("Extracted WhatsApp chat exceeds the 15 MB limit.")
-                chunks.append(chunk)
+        try:
+            with archive.open(target, "r") as handle:
+                while True:
+                    chunk = handle.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_extracted_bytes:
+                        raise ValueError("Extracted WhatsApp chat exceeds the 15 MB limit.")
+                    chunks.append(chunk)
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, OSError, zlib.error) as exc:
+            raise ValueError("ZIP chat entry is damaged or unsupported.") from exc
 
     raw_bytes = b"".join(chunks)
     return raw_bytes.decode("utf-8-sig", errors="replace")

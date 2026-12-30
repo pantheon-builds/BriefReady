@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BriefState, SourceMode } from '@/types/brief';
-import { computeVerificationSpans, triggerButtonRipple } from '@/lib/formatters';
+import { computeVerificationSpans, sourceDisplay, triggerButtonRipple } from '@/lib/formatters';
 
 interface SourcePaneProps {
   brief: BriefState;
@@ -64,14 +64,17 @@ export default function SourcePane({
   }, [mode, collapsed]);
 
   const spans = computeVerificationSpans(brief);
-  const src = brief.original_request;
+  // Prefer the selected span when two valid claims overlap.
+  const chosen = spans.find(sp => sp.key === pinnedQuote);
+  const visibleSpans = chosen ? spans.filter(sp => sp === chosen || sp.end <= chosen.start || sp.start >= chosen.end) : spans;
+  const src = sourceDisplay(brief).text;
   const segments: Array<{ text: string; quote?: string; type?: 'confirmed' | 'unclear' }> = [];
   let cursor = 0;
 
-  for (const sp of spans) {
+  for (const sp of visibleSpans) {
     if (sp.start < cursor) continue;
     if (sp.start > cursor) segments.push({ text: src.slice(cursor, sp.start) });
-    segments.push({ text: src.slice(sp.start, sp.end), quote: sp.quote, type: sp.type });
+    segments.push({ text: src.slice(sp.start, sp.end), quote: sp.key || sp.quote, type: sp.type });
     cursor = sp.end;
   }
   if (cursor < src.length) segments.push({ text: src.slice(cursor) });
@@ -114,6 +117,8 @@ export default function SourcePane({
               type="button"
               role="tab"
               aria-selected={mode === 'edit'}
+              disabled={!!brief.messages && brief.messages.length > 1}
+              title={brief.messages && brief.messages.length > 1 ? 'Use Conversation & project type to retain speaker attribution' : 'Edit client message'}
               onClick={() => {
                 setDraftText(brief.original_request);
                 setMode('edit');
@@ -147,6 +152,8 @@ export default function SourcePane({
                   data-quote={seg.quote}
                   onMouseEnter={() => onHoverQuote(seg.quote || null)}
                   onMouseLeave={() => onHoverQuote(null)}
+                  role="button" tabIndex={0}
+                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPinQuote(seg.quote || null); } }}
                   onClick={() => onPinQuote(pinnedQuote === seg.quote ? null : seg.quote || null)}
                   className={`quote-mark ${
                     seg.type === 'confirmed' ? 'quote-mark-confirmed' : 'quote-mark-unclear'
@@ -169,10 +176,10 @@ export default function SourcePane({
           <div key="edit" className="mode-enter flex flex-col gap-3">
             <textarea
               rows={7}
-              maxLength={8000}
+              aria-label="Edit client source"
               value={draftText}
               onChange={(e) => setDraftText(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-[14px] leading-relaxed text-[var(--ink)] outline-none resize-y"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] p-3 text-base md:text-sm leading-relaxed text-[var(--ink)] outline-none resize-y"
             />
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono-code text-[11.5px] text-[var(--ink-muted)]">
@@ -216,7 +223,7 @@ export default function SourcePane({
             Unclear wording
           </span>
         </div>
-        <span className="hidden sm:inline opacity-80">Click quotes to pin</span>
+        <span className="hidden sm:inline text-[var(--ink-secondary)]">Click quotes to pin</span>
       </div>
     </aside>
   );

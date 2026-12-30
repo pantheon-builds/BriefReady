@@ -394,6 +394,32 @@ def test_benign_no_idioms_do_not_block_valid_deliverable() -> None:
     assert res_real.blocked_claims[0].reason == "NEGATION_IN_SOURCE_CLAUSE"
 
 
+def test_terminal_punctuation_does_not_inherit_unrelated_exclusion_or_uncertainty():
+    source = "Build a contact form. Budget ₹24k. No payment gateway. iOS is optional."
+    draft = LLMDraft(confirmed=[
+        DraftConfirmedItem(text="Build a contact form", quote="Build a contact form."),
+        DraftConfirmedItem(text="Budget ₹24k", quote="Budget ₹24k."),
+        DraftConfirmedItem(text="Exclude payment gateway", quote="No payment gateway.", polarity="negative", claim_type="exclusion"),
+        DraftConfirmedItem(text="iOS is included", quote="iOS is optional."),
+    ])
+    result = apply_evidence_gate(source, draft)
+    assert len(result.confirmed) == 3
+    assert not result.blocked_claims
+    assert len(result.unclear) == 1
+    assert all(not c.needs_judge for c in result.confirmed)
+
+
+def test_short_explicit_negative_evidence_is_valid_but_not_positive():
+    source = "Deliver 100 edited photos. No video."
+    draft = LLMDraft(confirmed=[
+        DraftConfirmedItem(text="Exclude video", quote="No video", claim_type="exclusion", polarity="negative"),
+        DraftConfirmedItem(text="Deliver video", quote="No video"),
+    ])
+    result = apply_evidence_gate(source, draft)
+    assert [c.text for c in result.confirmed] == ["Exclude video"]
+    assert len(result.blocked_claims) == 1
+
+
 def test_trailing_period_quote_does_not_bleed_into_hedged_neighbor_sentence() -> None:
     src = (
         "Bhai ek modern website banwani hai apne streetwear brand ke liye. "
@@ -437,3 +463,35 @@ def test_multicomma_quote_with_period_does_not_bleed_into_next_negated_sentence(
     res = apply_evidence_gate(src, draft)
     assert len(res.confirmed) == 1
     assert res.blocked_claims == []
+
+
+def test_bare_assent_quote_recovers_exact_supported_proposal():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, confirmed.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='The client confirmed the inclusion of a contact form.', quote='Yes, confirmed.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert len(result.confirmed) == 1
+    fact = result.confirmed[0]
+    assert fact.quote == msgs[0].text
+    assert fact.span.message_id == 'm1'
+    assert fact.source_msg_ids == ['m1', 'm2']
+    assert not fact.needs_judge
+
+
+def test_bare_assent_cannot_reanchor_invented_detail():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, confirmed.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='The client confirmed a contact form and Stripe integration.', quote='Yes, confirmed.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert all(x.span.message_id == 'm2' and x.needs_judge for x in result.confirmed)
+
+
+def test_conditional_assent_cannot_reanchor_proposal():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, if time allows.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='Include a contact form.', quote='Yes, if time allows.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert not result.confirmed

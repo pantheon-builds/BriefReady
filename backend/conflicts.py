@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from schemas import ClientMessage, ConflictItem, ConflictStatement
+from evidence_gate import _has_uncertainty, compute_gate_stats
+from schemas import BriefResponse, ClientMessage, ConflictItem, ConflictStatement, UnclearItem
 from spans import resolve_quote_span
 
 _CORRECTION_RE = re.compile(
@@ -108,8 +109,8 @@ def _build_conflict(
     if len(distinct_values) < 2:
         return None
 
-    first = entries[0]
-    latest = next(e for e in reversed(entries) if e[2] != first[2])
+    latest = entries[-1]
+    first = next(e for e in reversed(entries[:-1]) if e[2] != latest[2])
     pair = [first, latest]
 
     statements = [
@@ -117,14 +118,14 @@ def _build_conflict(
             message_id=mid,
             quote=quote,
             value=val,
-            span=resolve_quote_span(quote, messages),
+            span=resolve_quote_span(quote, [m for m in messages if m.id == mid]),
         )
         for mid, quote, val, _corr in pair
     ]
     role_by_id = {(m.id or f"msg_{i}"): m.sender.strip().casefold() for i, m in enumerate(messages, start=1)}
     latest_role = role_by_id.get(latest[0], "client")
     # Only client messages may supersede prior terms; freelancer counter-offers stay unresolved.
-    is_correction = latest[3] and latest_role != "freelancer"
+    is_correction = latest[3] and latest_role == "client"
     if is_correction:
         return ConflictItem(
             id=conflict_id,
@@ -157,7 +158,7 @@ def detect_conflicts(messages: list[ClientMessage]) -> list[ConflictItem]:
     for msg in messages:
         msg_id = msg.id or "msg_1"
         for clause in _split_clauses(msg.text):
-            is_corr = bool(_CORRECTION_RE.search(clause))
+            is_corr = bool(_CORRECTION_RE.search(clause)) and not _has_uncertainty(clause)
 
             for m in _BUDGET_RE.finditer(clause):
                 budget_entries.append((msg_id, m.group(0), _budget_norm(m), is_corr))
@@ -205,3 +206,61 @@ def detect_conflicts(messages: list[ClientMessage]) -> list[ConflictItem]:
         _maybe_add("deliverables", entries, f"Deliverable ({term})")
 
     return conflicts
+
+
+def reconcile_budget_conflicts(brief: BriefResponse, conflicts: list[ConflictItem]) -> BriefResponse:
+    """Never let a stale or unresolved budget contribute to verified readiness.
+
+    The existing conflict detector identifies the alternatives; keep only a
+    positively verified, exact current amount linked to the current quote.
+    Do not create a new Confirmed claim from the detector or promote Unclear.
+    """
+    budget_conflict = next((c for c in conflicts if c.topic == "budget"), None)
+    if budget_conflict is None:
+        return brief
+    current = (
+        budget_conflict.statements[budget_conflict.current_statement_index]
+        if budget_conflict.status == "superseded" and budget_conflict.current_statement_index is not None
+        else None
+    )
+    confirmed = []
+    unclear = list(brief.unclear)
+    for item in brief.confirmed:
+        quoted_values = {_budget_norm(m) for m in _BUDGET_RE.finditer(item.quote)}
+        claimed_values = {_budget_norm(m) for m in _BUDGET_RE.finditer(item.text)}
+        if item.claim_type != "budget" and not (
+            quoted_values and (claimed_values or re.search(r"(?i)\bbudget\b", item.text))
+        ):
+            confirmed.append(item)
+            continue
+        if (
+            current is not None and item.span is not None and current.span is not None
+            and item.span.message_id == current.message_id
+            and item.span.start <= current.span.start and item.span.end >= current.span.end
+            and quoted_values == {current.value}
+            and (not claimed_values or claimed_values == {current.value})
+        ):
+            confirmed.append(item)
+            continue
+        code = "BUDGET_SUPERSEDED_OR_NOT_CURRENT" if current is not None else "BUDGET_UNRESOLVED_CONFLICT"
+        unclear.append(UnclearItem(
+            id=f"unc_{len(unclear) + 1}",
+            text=item.text,
+            quote_if_available=item.quote,
+            span=item.span,
+            source_msg_ids=item.source_msg_ids,
+            claim_type=item.claim_type,
+            speaker_role=item.speaker_role,
+            polarity="uncertain",
+            reason=code,
+            reason_codes=[*item.reason_codes, code],
+        ))
+    if len(confirmed) == len(brief.confirmed):
+        return brief
+    return brief.model_copy(update={
+        "confirmed": [item.model_copy(update={"id": f"req_{i}"}) for i, item in enumerate(confirmed, 1)],
+        "unclear": unclear,
+        "status": "partial",
+        "gate_stats": compute_gate_stats(confirmed, brief.blocked_claims),
+        "warnings": [*brief.warnings, "Non-current or unresolved budget evidence was moved to Unclear."],
+    })

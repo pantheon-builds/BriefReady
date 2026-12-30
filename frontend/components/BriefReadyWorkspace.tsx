@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AppStage, BriefState, CopyFormat, PetMode, StudioTab } from '@/types/brief';
-import { extractBrief, ExtractApiError, pingHealth } from '@/lib/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AppStage, BriefState, CopyFormat, PetMode, StudioTab, ProjectCategory, ClientMessage } from '@/types/brief';
+import { PiiVault, previewMask } from '@/lib/piiShield';
+import { extractBrief, ExtractApiError, pingHealth, parseWhatsApp } from '@/lib/api';
 import { nextId, SAMPLES, type SampleKey } from '@/lib/samples';
 import {
   copyToClipboard,
+  verifiedClaims,
   formatChecklistText,
   formatClientEmail,
   formatFullBriefMarkdown,
@@ -19,6 +21,9 @@ import StageLoading from './StageLoading';
 import StageStudio from './StageStudio';
 import CommandPalette, { type CommandItem } from './CommandPalette';
 import PipCompanion from './PipCompanion';
+import { Modal } from './Round3Tools';
+import {ChatImport,HistoryDialog,PiiReveal,TeamExport} from './WorkspaceIntegrations';
+import {sourceDisplay} from '@/lib/formatters';
 
 function timeNowStamp(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -31,8 +36,17 @@ interface ToastState {
 
 export default function BriefReadyWorkspace() {
   const [stage, setStage] = useState<AppStage>('entry');
+  const [integration,setIntegration]=useState<'import'|'history'|'share'|'reveal'|null>(null);
+  const [importedChat,setImportedChat]=useState(false);
   const [inputText, setInputText] = useState<string>('');
   const [brief, setBrief] = useState<BriefState | null>(null);
+  const [piiEnabled, setPiiEnabled] = useState(true);
+  const piiVault = useRef(new PiiVault());
+  const preview = useMemo(() => piiEnabled ? previewMask(inputText) : null, [inputText, piiEnabled]);
+  const [userSenderName, setUserSenderName] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [discardAction,setDiscardAction]=useState<(()=>void)|null>(null);
+  const [recoveryAvailable, setRecoveryAvailable] = useState(false);
   const [activeTab, setActiveTab] = useState<StudioTab>('brief');
   const [sourceCollapsed, setSourceCollapsed] = useState(false);
   const [usedFallback, setUsedFallback] = useState(false);
@@ -43,6 +57,7 @@ export default function BriefReadyWorkspace() {
   const [isDark, setIsDark] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const [winterEnabled, setWinterEnabled] = useState(true);
+  const [winterPreferenceReady, setWinterPreferenceReady] = useState(false);
 
   const [validationHint, setValidationHint] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -108,12 +123,17 @@ export default function BriefReadyWorkspace() {
     setIsMac(/Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || ''));
     try {
       const saved = localStorage.getItem('briefready_theme');
+      setWinterEnabled(localStorage.getItem('briefready_winter') !== 'off');
+      setPetTucked(localStorage.getItem('briefready_pip') === 'tucked');
+      setRecoveryAvailable(!!sessionStorage.getItem('briefready_masked_draft_v3'));
       const dark = saved === 'dark';
       setIsDark(dark);
       document.documentElement.classList.toggle('dark', dark);
     } catch {
       // Ignore
     }
+
+    setWinterPreferenceReady(true);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -143,8 +163,10 @@ export default function BriefReadyWorkspace() {
   }, [stage]);
 
   useEffect(() => {
+    if (!winterPreferenceReady) return;
     document.body.classList.toggle('snow-off', !winterEnabled);
-  }, [winterEnabled]);
+    try { localStorage.setItem('briefready_winter', winterEnabled ? 'on' : 'off'); } catch {}
+  }, [winterEnabled, winterPreferenceReady]);
 
   const toggleTheme = useCallback(() => {
     const html = document.documentElement;
@@ -172,9 +194,38 @@ export default function BriefReadyWorkspace() {
     }, 460);
   }, [isDark, stage, updatePet]);
 
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [dirty]);
+  const clearDraft = useCallback(() => {
+    piiVault.current.clear(); setImportedChat(false); setBrief(null); setInputText(''); setUserSenderName(''); setDirty(false);
+    setRecoveryAvailable(false); setPiiEnabled(true);
+    try { sessionStorage.removeItem('briefready_masked_draft_v3'); } catch {}
+  }, []);
+  const guardDiscard=(action:()=>void)=>{if(dirty)setDiscardAction(()=>action);else action();};
+  const saveMaskedDraft = () => {
+    if (!brief?.maskEnabled) { updatePet('error', 'Enable PII Shield and re-verify before saving a draft.'); return; }
+    if (!window.confirm('Save the masked draft in this browser tab? Review for any personal details the shield missed.')) return;
+    try { sessionStorage.setItem('briefready_masked_draft_v3', JSON.stringify(brief)); setRecoveryAvailable(true); setDirty(false); updatePet('happy', 'Masked draft saved in this tab.'); } catch { updatePet('error','Could not save the draft.'); }
+  };
+  const openSavedBrief=(saved:BriefState)=>guardDiscard(()=>{
+    cancelPendingRun();piiVault.current.clear();setImportedChat(false);setIntegration(null);setBrief(saved);setInputText(saved.original_request);setUserSenderName('');setPiiEnabled(true);setStage('studio');setHasSwept(true);setDirty(false);setActiveTab('brief');setSourceCollapsed(window.innerWidth<1024);setUsedFallback(saved.status==='fallback');setErrorMessage(null);setValidationHint(null);setAuditStamp('');setEditedStamp('Restored just now');updatePet('happy','Encrypted brief restored.');
+  });
+  const restoreDraft = () => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('briefready_masked_draft_v3') || 'null') as BriefState | null;
+      if (!saved?.maskEnabled || typeof saved.original_request !== 'string' || !Array.isArray(saved.confirmed)) return;
+      openSavedBrief(saved);
+    } catch { updatePet('error','Saved draft could not be restored.'); }
+  };
   const runVerification = useCallback(
-    async (text: string, forceFallback = false) => {
+    async (text: string, forceFallback = false, options: {messages?: ClientMessage[]; rubricOverride?: ProjectCategory} = {}) => {
       const trimmed = text.trim();
+      if (stage === 'entry') piiVault.current.clear();
+      if (trimmed.length > 8000 || (options.messages?.length || 0) > 20) { setValidationHint('Use at most 8,000 characters and 20 messages.'); setErrorMessage('Input exceeds the supported size.'); updatePet('error','Use at most 8,000 characters and 20 messages.'); return; }
       if (trimmed.length < 10) {
         setValidationHint('Paste at least a sentence (10+ characters) so BriefReady can verify exact quotes.');
         updatePet('error', 'Need at least a full sentence (10+ chars)!', 3000);
@@ -215,7 +266,17 @@ export default function BriefReadyWorkspace() {
       };
 
       try {
-        const result = await extractBrief(trimmed, { forceFallback });
+        const masked = piiEnabled ? piiVault.current.mask(trimmed).text : trimmed;
+        let messages = options.messages?.map(m => ({ ...m, sender:piiEnabled ? piiVault.current.mask(m.sender).text : m.sender, text: piiEnabled ? piiVault.current.mask(m.text).text : m.text, ...(m.speaker ? { speaker: piiEnabled ? piiVault.current.mask(m.speaker).text : m.speaker } : {}) }));
+        const senderName = userSenderName.trim() ? (piiEnabled ? piiVault.current.mask(userSenderName.trim()).text : userSenderName.trim()) : undefined;
+        if(stage==='entry'&&importedChat&&!forceFallback&&!messages){
+          setLoaderStep('Parsing reviewed WhatsApp excerpt…');
+          const parsed=await parseWhatsApp(masked,senderName);if(runIdRef.current!==myRunId)return;
+          const speakers=new Set(parsed.messages.map(m=>m.speaker||m.sender));
+          if(speakers.size>1&&!parsed.messages.some(m=>m.sender==='freelancer'))throw new ExtractApiError('Could not identify your messages. Enter your exact WhatsApp display name, or select a client-only excerpt.');
+          messages=parsed.messages;
+        }
+        const result = await extractBrief(masked, { ...options, messages, forceFallback, maskEnabled: piiEnabled, userSenderName: senderName });
         clearPhaseTimers();
         if (runIdRef.current !== myRunId) return;
 
@@ -227,7 +288,9 @@ export default function BriefReadyWorkspace() {
           if (runIdRef.current !== myRunId) return;
           setIsBursting(false);
           setParticlePhase('idle');
-          setBrief(result.brief);
+          setBrief(result.brief);setImportedChat(false);
+          setInputText(result.brief.original_request);
+          setDirty(false);
           setUsedFallback(result.usedFallback);
           setActiveTab('brief');
           setSourceCollapsed(window.innerWidth < 1024);
@@ -239,7 +302,7 @@ export default function BriefReadyWorkspace() {
           }, 1200);
           activeTimersRef.current.push(sweepTimer);
           if (result.cleanedWhatsAppCount > 0) {
-            showToast(`Cleaned ${result.cleanedWhatsAppCount} WhatsApp timestamp(s)`);
+            showToast(`Detected ${result.cleanedWhatsAppCount} WhatsApp timestamp(s)`);
           }
           if (result.usedFallback || result.brief.status === 'fallback') {
             updatePet(
@@ -250,7 +313,7 @@ export default function BriefReadyWorkspace() {
           } else {
             updatePet(
               'happy',
-              `${result.brief.confirmed.length} quotes verified · ${result.brief.questions.length} questions ready!`,
+              `${verifiedClaims(result.brief).length} quotes verified · ${result.brief.questions.length} questions ready!`,
               3600
             );
           }
@@ -260,19 +323,19 @@ export default function BriefReadyWorkspace() {
         clearPhaseTimers();
         if (runIdRef.current !== myRunId) return;
         setParticlePhase('idle');
-        setStage('entry');
+        setStage(briefRef.current ? 'studio' : 'entry');
         const msg =
           err instanceof ExtractApiError ? err.message : 'Could not reach the extraction service';
         setErrorMessage(msg);
-        updatePet('error', 'API timed out — hit Retry or Use fallback!', 4500);
+        updatePet('error', msg+' — retry or use fallback.', 4500); if(petTucked) showToast(msg);
       }
     },
-    [cancelPendingRun, showToast, updatePet]
+    [cancelPendingRun, showToast, updatePet, piiEnabled, userSenderName, stage, petTucked, importedChat]
   );
 
   const handleCopy = useCallback(
-    async (format: CopyFormat) => {
-      if (!brief) return;
+    async (format: CopyFormat, customText?: string) => {
+      if (!brief) return false;
       let text = '';
       let label = 'Copied to clipboard';
       if (format === 'plain') {
@@ -288,19 +351,23 @@ export default function BriefReadyWorkspace() {
         text = formatQuestionsReplyText(brief);
         label = 'Copied WhatsApp questions';
       }
+      if (customText !== undefined) text = customText;
+      if (brief.maskEnabled || piiEnabled) text = piiVault.current.mask(text).text;
       const ok = await copyToClipboard(text);
       if (ok) {
         setAuditStamp(`Copied · ${timeNowStamp()}`);
-        showToast(label);
+        if (petTucked) showToast(label);
         updatePet('happy', 'Copied! Ready to paste in WhatsApp.', 2600);
       } else {
-        showToast('Copy failed — please select text manually');
+        if (petTucked) showToast('Copy failed — please select text manually');
+        else updatePet('error','Copy failed — please select text manually');
       }
+      return ok;
     },
-    [activeTab, brief, showToast, updatePet]
+    [activeTab, brief, showToast, updatePet, piiEnabled, petTucked]
   );
 
-  const markEdited = useCallback(() => setEditedStamp(`Edited · ${timeNowStamp()}`), []);
+  const markEdited = useCallback(() => { setEditedStamp(`Edited · ${timeNowStamp()}`); setDirty(true); }, []);
 
   const mutateBrief = useCallback(
     (fn: (b: BriefState) => BriefState, undoLabel?: string) => {
@@ -308,9 +375,12 @@ export default function BriefReadyWorkspace() {
       if (!current) return;
       const snapshot = structuredClone(current);
       const next = fn(current);
-      setBrief(next);
+      // Never keep edited contact data unmasked in a shielded brief. Keep source spans untouched.
+      const safe = (value: string) => current.maskEnabled ? piiVault.current.mask(value).text : value;
+      const verifiedIds = new Set(verifiedClaims(next).map(i=>i.id));
+      setBrief({ ...next, locallyEdited: true, title: safe(next.title), confirmed: next.confirmed.map(i=>({...i,text:safe(i.text)})), unclear: next.unclear.map(i=>({...i,text:safe(i.text)})), missing: next.missing.map(i=>({...i,decision:safe(i.decision)})), questions: next.questions.map(i=>({...i,question:safe(i.question)})), checklist: next.checklist.map(i=>({...i,text:safe(i.text), ...(i.linked_requirement_ids?.some(id=>!verifiedIds.has(id)) ? {verificationStatus:"to_be_confirmed" as const} : {})})) });
       if (undoLabel) {
-        showToast(undoLabel, () => setBrief(snapshot));
+        showToast(undoLabel, () => setBrief({...snapshot,locallyEdited:true}));
       }
       markEdited();
     },
@@ -318,26 +388,29 @@ export default function BriefReadyWorkspace() {
   );
 
   const studioHandlers = {
+    resolveConflict: (id: string, value: string) => mutateBrief(b => ({...b, conflicts: b.conflicts?.map(c=>c.id===id ? {...c,manualResolution: b.maskEnabled ? piiVault.current.mask(value).text : value}:c) }), 'Manual decision recorded; reconfirm with client'),
+    addTemplate: (decision: string) => mutateBrief(b => b.missing.some(m=>m.decision===decision) ? b : ({...b,missing:[...b.missing,{id:nextId('m'),decision}],questions:[...b.questions,{id:nextId('q'),question:'Could you confirm: '+decision+'?',priority:'Medium'}]}), 'Added decision and question'),
+
     updateConfirmed: (id: string, text: string) => {
       if (!text.trim()) {
-        setBrief((b) => (b ? { ...b, confirmed: b.confirmed.filter((i) => i.id !== id) } : b));
+        mutateBrief(b=>({...b,confirmed:b.confirmed.filter(i=>i.id!==id)}));
         return;
       }
-      mutateBrief((b) => ({ ...b, confirmed: b.confirmed.map((i) => (i.id === id ? { ...i, text } : i)) }));
+      mutateBrief((b) => ({ ...b, confirmed: b.confirmed.map((i) => (i.id === id ? { ...i, text, originalQuote: i.originalQuote || i.quote, quote: "", span: null, provenance: i.provenance === "user_added" ? "user_added" : "user_edited" } : i)) }));
     },
     deleteConfirmed: (id: string) =>
       mutateBrief((b) => ({ ...b, confirmed: b.confirmed.filter((i) => i.id !== id) }), 'Item removed'),
     addConfirmed: () => {
       const id = nextId('c');
-      setBrief((b) => (b ? { ...b, confirmed: [...b.confirmed, { id, text: '', quote: '' }] } : b));
-      setAutoFocusId(id);
+      setBrief((b) => (b ? { ...b, locallyEdited:true, confirmed: [...b.confirmed, { id, text: '', quote: '', provenance: 'user_added' }] } : b));
+      markEdited(); setAutoFocusId(id);
     },
     updateUnclear: (id: string, text: string) => {
       if (!text.trim()) {
-        setBrief((b) => (b ? { ...b, unclear: b.unclear.filter((i) => i.id !== id) } : b));
+        mutateBrief(b=>({...b,unclear:b.unclear.filter(i=>i.id!==id)}));
         return;
       }
-      mutateBrief((b) => ({ ...b, unclear: b.unclear.map((i) => (i.id === id ? { ...i, text } : i)) }));
+      mutateBrief((b) => ({ ...b, unclear: b.unclear.map((i) => (i.id === id ? { ...i, text, originalQuote: i.originalQuote || i.quote_if_available, quote_if_available: "", span: null, provenance: "user_edited" } : i)) }));
     },
     deleteUnclear: (id: string) =>
       mutateBrief((b) => ({ ...b, unclear: b.unclear.filter((i) => i.id !== id) }), 'Item removed'),
@@ -350,7 +423,7 @@ export default function BriefReadyWorkspace() {
         return {
           ...b,
           unclear: b.unclear.filter((i) => i.id !== id),
-          confirmed: [...b.confirmed, { id: target.id, text: target.text, quote: target.quote_if_available }],
+          confirmed: [...b.confirmed, { id: target.id, text: target.text, quote: '', originalQuote: target.quote_if_available, provenance: 'user_edited' }],
         };
       }, 'Moved to Confirmed');
     },
@@ -370,12 +443,12 @@ export default function BriefReadyWorkspace() {
     },
     addUnclear: () => {
       const id = nextId('u');
-      setBrief((b) => (b ? { ...b, unclear: [...b.unclear, { id, text: '', quote_if_available: '' }] } : b));
-      setAutoFocusId(id);
+      setBrief((b) => (b ? { ...b, locallyEdited:true, unclear: [...b.unclear, { id, text: '', quote_if_available: '' }] } : b));
+      markEdited(); setAutoFocusId(id);
     },
     updateMissing: (id: string, decision: string) => {
       if (!decision.trim()) {
-        setBrief((b) => (b ? { ...b, missing: b.missing.filter((i) => i.id !== id) } : b));
+        mutateBrief(b=>({...b,missing:b.missing.filter(i=>i.id!==id)}));
         return;
       }
       mutateBrief((b) => ({ ...b, missing: b.missing.map((i) => (i.id === id ? { ...i, decision } : i)) }));
@@ -391,15 +464,15 @@ export default function BriefReadyWorkspace() {
         return {
           ...b,
           missing: b.missing.filter((i) => i.id !== id),
-          confirmed: [...b.confirmed, { id: target.id, text: `${target.decision}: ${answer}`, quote: '' }],
+          confirmed: [...b.confirmed, { id: target.id, text: `${target.decision}: ${answer}`, quote: '', provenance: 'user_added' }],
         };
       }, 'Moved to Confirmed');
       updatePet('happy', 'Nice! One less missing decision.', 2600);
     },
     addMissing: () => {
       const id = nextId('m');
-      setBrief((b) => (b ? { ...b, missing: [...b.missing, { id, decision: '' }] } : b));
-      setAutoFocusId(id);
+      setBrief((b) => (b ? { ...b, locallyEdited:true, missing: [...b.missing, { id, decision: '' }] } : b));
+      markEdited(); setAutoFocusId(id);
     },
     toggleChecklist: (id: string) =>
       mutateBrief((b) => ({
@@ -410,10 +483,10 @@ export default function BriefReadyWorkspace() {
       })),
     updateChecklist: (id: string, text: string) => {
       if (!text.trim()) {
-        setBrief((b) => (b ? { ...b, checklist: b.checklist.filter((i) => i.id !== id) } : b));
+        mutateBrief(b=>({...b,checklist:b.checklist.filter(i=>i.id!==id)}));
         return;
       }
-      mutateBrief((b) => ({ ...b, checklist: b.checklist.map((i) => (i.id === id ? { ...i, text } : i)) }));
+      mutateBrief((b) => ({ ...b, checklist: b.checklist.map((i) => (i.id === id ? { ...i, text, provenance: 'user_edited', linked_requirement_ids: [], verificationStatus: 'to_be_confirmed' } : i)) }));
     },
     moveChecklist: (idx: number, dir: -1 | 1) =>
       mutateBrief((b) => {
@@ -435,8 +508,8 @@ export default function BriefReadyWorkspace() {
       mutateBrief((b) => ({ ...b, checklist: b.checklist.filter((i) => i.id !== id) }), 'Deliverable removed'),
     addChecklist: () => {
       const id = nextId('k');
-      setBrief((b) => (b ? { ...b, checklist: [...b.checklist, { id, text: '', status: 'pending' }] } : b));
-      setAutoFocusId(id);
+      setBrief((b) => (b ? { ...b, locallyEdited:true, checklist: [...b.checklist, { id, text: '', status: 'pending', verificationStatus: 'to_be_confirmed', provenance: 'user_added' }] } : b));
+      markEdited(); setAutoFocusId(id);
     },
     toggleQuestionPriority: (id: string) =>
       mutateBrief((b) => ({
@@ -447,7 +520,7 @@ export default function BriefReadyWorkspace() {
       })),
     updateQuestion: (id: string, question: string) => {
       if (!question.trim()) {
-        setBrief((b) => (b ? { ...b, questions: b.questions.filter((q) => q.id !== id) } : b));
+        mutateBrief(b=>({...b,questions:b.questions.filter(i=>i.id!==id)}));
         return;
       }
       mutateBrief((b) => ({ ...b, questions: b.questions.map((q) => (q.id === id ? { ...q, question } : q)) }));
@@ -472,8 +545,8 @@ export default function BriefReadyWorkspace() {
       mutateBrief((b) => ({ ...b, questions: b.questions.filter((q) => q.id !== id) }), 'Question removed'),
     addQuestion: () => {
       const id = nextId('q');
-      setBrief((b) => (b ? { ...b, questions: [...b.questions, { id, question: '', priority: 'High' }] } : b));
-      setAutoFocusId(id);
+      setBrief((b) => (b ? { ...b, locallyEdited:true, questions: [...b.questions, { id, question: '', priority: 'High' }] } : b));
+      markEdited(); setAutoFocusId(id);
     },
   };
 
@@ -492,19 +565,21 @@ export default function BriefReadyWorkspace() {
           id: 'new-brief',
           label: 'Start a New Brief',
           hint: 'Reset',
-          run: () => {
+          run: () => guardDiscard(() => {
             cancelPendingRun();
-            setInputText('');
+            clearDraft();
             setStage('entry');
             setParticlePhase('idle');
             setErrorMessage(null);
             setValidationHint(null);
             updatePet('idle', null, 0);
-          },
+          }),
         },
       ]
       : []),
-    { id: 'pet-toggle', label: petTucked ? 'Wake Pip Companion (/pet)' : 'Hide Pip Companion (/pet)', hint: 'Pet', run: () => setPetTucked((v) => !v) },
+    { id: 'pii-toggle', label: 'Toggle PII Shield', hint: 'Privacy', run: () => { if(brief?.maskEnabled && stage==='studio') {updatePet('happy','Start a new brief to change masking.');return;} setPiiEnabled(v=>!v); } },
+    { id: 'jump-conflicts', label: 'Jump to Conflicts', hint: 'Review', run: () => {setActiveTab('brief'); requestAnimationFrame(()=>document.getElementById('r3-conflicts')?.scrollIntoView({block:'start'}));} },
+    { id: 'pet-toggle', label: petTucked ? 'Wake Pip Companion (/pet)' : 'Hide Pip Companion (/pet)', hint: 'Pet', run: () => setPetTucked(v=>{const next=!v;try{localStorage.setItem('briefready_pip',next?'tucked':'awake');}catch{}return next;}) },
     { id: 'theme', label: 'Toggle Light / Dark Theme', hint: 'Theme', run: toggleTheme },
     ...(
       [
@@ -512,41 +587,44 @@ export default function BriefReadyWorkspace() {
         ['hinglish', 'Load Sample: Hinglish WhatsApp'],
         ['agency', 'Load Sample: Vague Email'],
         ['landing', 'Load Sample: Landing Page DM'],
+        ['art_portrait','Load Sample: Art & Portrait'],
+        ['photo_event','Load Sample: Photo / Event'],
+        ['adversarial','Load Sample: Stress Test'],
       ] as [SampleKey, string][]
     ).map(([k, label]) => ({
       id: `sample-${k}`,
       label,
       hint: 'Sample',
-      run: () => {
-        setInputText(SAMPLES[k].original_request);
-        runVerification(SAMPLES[k].original_request);
-      },
+      run: () => guardDiscard(() => {
+        clearDraft(); setStage('entry'); setInputText(SAMPLES[k].original_request);setImportedChat(false);
+      }),
     })),
   ];
 
   return (
     <>
+      {discardAction && <Modal alert title="Discard unsaved edits?" onClose={()=>setDiscardAction(null)}><p className="text-sm">This action replaces the current draft. Your unsaved edits will be lost.</p><div className="flex gap-2 mt-3"><button className="r3-chip" autoFocus onClick={()=>setDiscardAction(null)}>Keep editing</button><button className="r3-chip" onClick={()=>{const action=discardAction;setDiscardAction(null);action();}}>Discard and continue</button></div></Modal>}
       <ParticleCanvas stage={stage} phase={particlePhase} burstTick={burstTick} />
 
       <Header
         stage={stage}
         isDark={isDark}
         isMac={isMac}
-        onGoHome={() => {
-          cancelPendingRun();
+        onGoHome={() => guardDiscard(() => {
+          cancelPendingRun(); clearDraft();
           setStage('entry');
           setParticlePhase('idle');
           updatePet('idle', null, 0);
-        }}
-        onNewBrief={() => {
+        })}
+        onNewBrief={() => guardDiscard(() => {
           cancelPendingRun();
-          setInputText('');
+          clearDraft();
           setStage('entry');
           setParticlePhase('idle');
           setErrorMessage(null);
           setValidationHint(null);
           updatePet('idle', null, 0);
-        }}
+        })}
         winterEnabled={winterEnabled}
         onToggleWinter={() => setWinterEnabled((v) => !v)}
         onOpenCommands={() => setCmdOpen(true)}
@@ -556,8 +634,13 @@ export default function BriefReadyWorkspace() {
       <main className="relative z-10 flex-1 min-h-0 flex flex-col lg:overflow-hidden">
         <StageEntry
           active={stage === 'entry'}
-          winterEnabled={winterEnabled}
+          importedChat={importedChat} onImport={()=>setIntegration('import')} onHistory={()=>setIntegration('history')}
+          winterEnabled={winterPreferenceReady && winterEnabled}
           inputText={inputText}
+          piiEnabled={piiEnabled} maskedPreview={preview?.text} maskedCount={preview?.found || 0}
+          onTogglePii={() => setPiiEnabled(v=>!v)}
+          userSenderName={userSenderName} onSenderName={setUserSenderName}
+          recoveryAvailable={recoveryAvailable} onRestoreDraft={restoreDraft}
           isMac={isMac}
           validationHint={validationHint}
           errorMessage={errorMessage}
@@ -569,7 +652,7 @@ export default function BriefReadyWorkspace() {
             try {
               const clip = await navigator.clipboard.readText();
               if (clip?.trim()) {
-                setInputText(clip.trim().slice(0, 8000));
+                setInputText(clip.trim());setImportedChat(false);
                 showToast('Pasted from clipboard');
                 return;
               }
@@ -579,7 +662,7 @@ export default function BriefReadyWorkspace() {
             showToast(`Press ${isMac ? '⌘V' : 'Ctrl+V'} to paste`);
           }}
           onSelectSample={(key) => {
-            setInputText(SAMPLES[key].original_request);
+            setInputText(SAMPLES[key].original_request);setImportedChat(false);
             setValidationHint(null);
             setErrorMessage(null);
           }}
@@ -597,6 +680,10 @@ export default function BriefReadyWorkspace() {
         <StageStudio
           active={stage === 'studio'}
           brief={brief}
+          piiEnabled={piiEnabled} onTogglePii={() => { if (brief?.maskEnabled) {updatePet('happy','Masking remains enabled for this verified draft. Start a new brief to change it.');return;} setPiiEnabled(v=>!v); }}
+          onSaveDraft={saveMaskedDraft} onHistory={()=>setIntegration('history')} onShare={()=>setIntegration('share')} onReveal={()=>setIntegration('reveal')}
+          onReverifyMessages={(messages, category) => guardDiscard(()=>{void runVerification(messages.map(m=>m.text).join('\n'),false,{messages,rubricOverride:category});})}
+          onOverrideCategory={(category) => guardDiscard(()=>{if(brief) void runVerification(brief.original_request,false,{messages:brief.messages?.length?brief.messages:undefined,rubricOverride:category});})}
           activeTab={activeTab}
           sourceCollapsed={sourceCollapsed}
           usedFallback={usedFallback}
@@ -612,15 +699,16 @@ export default function BriefReadyWorkspace() {
           onToggleSource={setSourceCollapsed}
           onUpdateTitle={(title) => mutateBrief((b) => ({ ...b, title }))}
           onCopy={handleCopy}
-          onReverify={(newText) => {
-            setInputText(newText);
-            runVerification(newText, false);
-          }}
-          onRetryFallback={() => brief && runVerification(brief.original_request, false)}
+          onReverify={(newText) => guardDiscard(()=>{setInputText(newText); void runVerification(newText,false);})}
+          onRetryFallback={() => guardDiscard(()=>{if(brief)void runVerification(brief.original_request,false,{messages:brief.messages?.length?brief.messages:undefined});})}
           handlers={studioHandlers}
         />
       </main>
 
+      {integration==='import'&&<ChatImport onClose={()=>setIntegration(null)} onAccept={text=>{setInputText(text);setImportedChat(true);setValidationHint(null);setErrorMessage(null);setIntegration(null);}}/>}
+      {integration==='history'&&<HistoryDialog brief={stage==='studio'?brief:null} onClose={()=>setIntegration(null)} onRestore={b=>{setIntegration(null);openSavedBrief(b)}}/>}
+      {integration==='share'&&brief&&<TeamExport brief={brief} onClose={()=>setIntegration(null)}/>}
+      {integration==='reveal'&&brief&&<PiiReveal source={sourceDisplay(brief).text} restore={s=>piiVault.current.restoreLocal(s)} onClose={()=>setIntegration(null)}/>}
       <CommandPalette open={cmdOpen} commands={commands} onClose={() => setCmdOpen(false)} />
 
       <PipCompanion
@@ -630,6 +718,7 @@ export default function BriefReadyWorkspace() {
         errorTick={petErrorTick}
         onToggleTuck={(nextTucked) => {
           setPetTucked(nextTucked);
+          try {localStorage.setItem("briefready_pip", nextTucked?"tucked":"awake");} catch {}
           if (!nextTucked) updatePet('happy', 'Back on watch!', 2400);
           else setPetMessage(null);
         }}
@@ -637,7 +726,7 @@ export default function BriefReadyWorkspace() {
           if (stage === 'studio' && brief) {
             updatePet(
               'happy',
-              `${brief.confirmed.length} confirmed · ${brief.questions.length} client questions ready!`,
+              `${verifiedClaims(brief).length} verified · ${brief.questions.length} client questions ready!`,
               3200
             );
           } else {

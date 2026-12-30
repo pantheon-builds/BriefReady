@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface CommandItem {
   id: string;
@@ -16,6 +16,8 @@ interface CommandPaletteProps {
 }
 
 export default function CommandPalette({ open, commands, onClose }: CommandPaletteProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef=useRef(onClose);closeRef.current=onClose;
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -30,15 +32,17 @@ export default function CommandPalette({ open, commands, onClose }: CommandPalet
       setSelectedIdx(0);
       return;
     }
+    const previous = document.activeElement as HTMLElement | null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        closeRef.current();
       }
+      if(e.key==="Tab"){const els=Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("input,button:not([disabled])")||[]); const first=els[0],last=els.at(-1); if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    return () => {window.removeEventListener('keydown', onKeyDown); previous?.focus();};
+  }, [open]);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -54,6 +58,7 @@ export default function CommandPalette({ open, commands, onClose }: CommandPalet
       onClick={onClose}
     >
       <div
+        ref={dialogRef} role="dialog" aria-modal="true" aria-label="Quick commands"
         className="w-full max-w-[480px] rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-float)' }}
         onClick={(e) => e.stopPropagation()}
@@ -65,7 +70,7 @@ export default function CommandPalette({ open, commands, onClose }: CommandPalet
           </svg>
           <input
             type="text"
-            autoFocus
+            aria-label="Search commands" autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {

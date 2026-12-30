@@ -85,13 +85,12 @@ export default function Header({
           onClick={onOpenCommands}
           className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
           title={`Quick commands (${isMac ? '⌘K' : 'Ctrl K'})`}
-          aria-label="Quick commands"
         >
           <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8" />
             <path d="M21 21l-4.35-4.35" />
           </svg>
-          <span className="hidden sm:inline">Commands</span>
+          <span className="sr-only sm:not-sr-only">Commands</span>
           <kbd className="hidden sm:inline font-mono-code text-[10.5px] px-1 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--ink-secondary)]">
             {isMac ? '⌘K' : 'Ctrl K'}
           </kbd>
@@ -99,10 +98,10 @@ export default function Header({
 
         <span
           className="hidden md:inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)]"
-          title="No account required and no client messages stored"
+          title="No login required. Brief history is optional and local to your browser."
         >
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--confirmed)]" />
-          <span>No login · Not saved</span>
+          <span>No login · Local history optional</span>
         </span>
 
         <button

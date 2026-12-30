@@ -2,9 +2,11 @@
 // Extracted 1:1 from the verified final prototype (briefready_r2_prototype.html)
 import * as THREE from 'three';
 
-export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
+export function mountWinterPromptEngine({ getActive, getWinterEnabled, onRefresh }) {
   const ac = new AbortController();
   const { signal } = ac;
+  const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const motionReduced = () => Boolean(motionQuery?.matches);
 
   const wrapEl = document.getElementById('prompt-snow-wrap');
   const stageEl = document.getElementById('prompt-input-stage');
@@ -149,7 +151,6 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
     };
   }
 
-  let winterEnabled = getWinterEnabled();
   let isFocused = false;
   let isFrosted = false;
   let frostProgress = 0;
@@ -223,8 +224,9 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
     const wrapRect = wrapEl.getBoundingClientRect();
     const prevW = boxW;
     boxW = Math.max(40, Math.round(wrapRect.width));
-    padLeft = Math.max(24, Math.ceil(wrapRect.left));
-    const padRight = Math.max(24, Math.ceil(window.innerWidth - wrapRect.right));
+    // Use actual viewport gutters; forcing 24px overflows a 16px mobile gutter.
+    padLeft = Math.max(0, Math.floor(wrapRect.left));
+    const padRight = Math.max(0, Math.floor(window.innerWidth - wrapRect.right));
     padTop = Math.max(120, Math.ceil(wrapRect.top + window.scrollY));
     const dropH = Math.max(Math.ceil(wrapRect.height) + 48, Math.ceil(window.innerHeight - wrapRect.top));
     pw = padLeft + boxW + padRight;
@@ -370,7 +372,7 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
 
   // Full-viewport interactive snow physics: requires first touch (grab hand) to scrape/roll/bat snow!
   window.addEventListener('pointerdown', e => {
-    if (!winterEnabled || !getActive()) { if (isGrabbingSnow || snowCursorState) { isGrabbingSnow = false; setSnowCursor(''); } return; }
+    if (motionReduced() || !getWinterEnabled() || !getActive()) { if (isGrabbingSnow || snowCursorState) { isGrabbingSnow = false; setSnowCursor(''); } return; }
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     syncBoxGeometry();
     const pr = physCanvas.getBoundingClientRect();
@@ -396,7 +398,7 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
   window.addEventListener('scroll', syncBoxGeometry, { passive: true, signal });
 
   window.addEventListener('pointermove', e => {
-    if (!winterEnabled || !getActive()) { if (isGrabbingSnow || snowCursorState) { isGrabbingSnow = false; setSnowCursor(''); } return; }
+    if (motionReduced() || !getWinterEnabled() || !getActive()) { if (isGrabbingSnow || snowCursorState) { isGrabbingSnow = false; setSnowCursor(''); } return; }
     const pr = physCanvas.getBoundingClientRect();
     const mx = e.clientX - pr.left;
     const my = e.clientY - pr.top;
@@ -712,7 +714,7 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
   }
 
   function setFrosted(active) {
-    const next = active && winterEnabled && getActive();
+    const next = active && !motionReduced() && getWinterEnabled() && getActive();
     if (next && !isFrosted) {
       persistentMarks = [];
       activityFx = [];
@@ -725,12 +727,12 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
 
   function scheduleIdleFrost(delayMs = 5500) {
     if (idleTimer) clearTimeout(idleTimer);
-    if (!winterEnabled || !getActive()) {
+    if (motionReduced() || !getWinterEnabled() || !getActive()) {
       setFrosted(false);
       return;
     }
     idleTimer = setTimeout(() => {
-      if (winterEnabled && getActive()) {
+      if (!motionReduced() && getWinterEnabled() && getActive()) {
         setFrosted(true);
       }
     }, delayMs);
@@ -3149,6 +3151,8 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hiddenAt = performance.now();
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId=0;
       hoverInside = false;
     } else {
       lastTickTime = 0;
@@ -3157,39 +3161,52 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
         startFreshActivity(activeActivity);
       }
       hiddenAt = 0;
+      if (prevCanRun && getActive() && getWinterEnabled() && !motionReduced()) resizeAll();
+      refresh();
     }
   }, { signal });
 
   let destroyed = false;
   let rafId = 0;
-  let prevCanRun = winterEnabled && getActive();
-  function tick(now) {
+  let prevCanRun = false;
+  function refresh(delay = 5500) {
     if (destroyed) return;
-    rafId = requestAnimationFrame(tick);
-    winterEnabled = getWinterEnabled();
-    const canRun = winterEnabled && getActive();
-    if (canRun !== prevCanRun) {
-      prevCanRun = canRun;
-      if (!canRun) {
+    const canRun = getWinterEnabled() && getActive() && !motionReduced();
+    if (!canRun) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      if (prevCanRun) {
         instantClearFrost();
-      } else {
-        resizeAll();
-        scheduleIdleFrost(5500);
+        pCtx.clearRect(0, 0, pw, ph);
+        isGrabbingSnow = false;
+        setSnowCursor('');
       }
+      prevCanRun = false;
+      lastTickTime = 0;
+      return;
     }
+    // A hidden tab preserves its scene but does no per-frame work.
     if (document.hidden) return;
+    if (!prevCanRun) {
+      prevCanRun = true;
+      lastTickTime = 0;
+      resizeAll();
+      scheduleIdleFrost(delay);
+    }
+    if (!rafId) rafId = requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    rafId = 0;
+    if (destroyed || document.hidden || motionReduced() || !getWinterEnabled() || !getActive()) {
+      refresh();
+      return;
+    }
+    rafId = requestAnimationFrame(tick);
     const ts = typeof now === 'number' ? now : performance.now();
     const dt = lastTickTime ? clamp((ts - lastTickTime) / 1000, 0.001, 0.05) : 0.016;
     lastTickTime = ts;
     const dt60 = dt * 60;
-
-    if (!canRun) {
-      pCtx.clearRect(0, 0, pw, ph);
-      fCtx.clearRect(0, 0, fw, fh);
-      if (threeReady && renderer3D) renderer3D.clear();
-      frostProgress = 0;
-      return;
-    }
 
     const isDark = document.documentElement.classList.contains('dark');
     syncBoxGeometry();
@@ -3453,17 +3470,17 @@ export function mountWinterPromptEngine({ getActive, getWinterEnabled }) {
 
 
   resizeAll();
-  window.addEventListener('resize', resizeAll, { passive: true, signal });
+  window.addEventListener('resize', () => { if (prevCanRun && !document.hidden) resizeAll(); }, { passive: true, signal });
   let winterRO = null;
   if (typeof ResizeObserver !== 'undefined') {
-    winterRO = new ResizeObserver(() => resizeAll());
+    winterRO = new ResizeObserver(() => { if (prevCanRun && !document.hidden) resizeAll(); });
     winterRO.observe(frostCanvas);
     winterRO.observe(wrapEl);
   }
-  if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    rafId = requestAnimationFrame(tick);
-    scheduleIdleFrost(6000);
-  }
+  // React stage / preference changes explicitly wake or suspend the engine.
+  motionQuery?.addEventListener?.('change', () => refresh(6000), { signal });
+  refresh(6000);
+  onRefresh?.(refresh);
 
   return function destroyWinterEngine() {
     destroyed = true;

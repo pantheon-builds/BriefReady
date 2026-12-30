@@ -37,9 +37,22 @@ Zero-login web app that turns messy client messages (WhatsApp, Slack, DM, email)
    ```
    Open `http://localhost:3000`. Keep `NEXT_PUBLIC_USE_MOCK_FALLBACK=false` in production so real backend errors show Retry/fallback UI instead of mock data.
 
-## Production Deployment
-- **Backend (Railway):** Root directory `backend`, build `pip install -r requirements.txt`, start `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log`, health check `/health`. Set `GEMINI_API_KEY`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `GEMINI_THINKING_BUDGET=` (blank), `LLM_RETRY_TIMEOUT_SECONDS=6.0`, and `CORS_ORIGINS=https://briefready-wheat-nine.vercel.app,http://localhost:3000`.
-- **Frontend (Vercel):** Root directory `frontend`. Set `NEXT_PUBLIC_API_BASE_URL=https://api-production-91acde54.up.railway.app` and `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`. Never expose `GEMINI_API_KEY` in the frontend.
+## Round 3 release candidate (not deployed)
+
+The URLs above describe the Round 2 deployment, not proof of a Round 3 release.
+See [release runbook](qa/RELEASE_READINESS.md) for the release gates, exact hosting
+settings, staging plan and rollback checklist. Do not push the local integration
+branch until Vercel/Railway auto-deployment settings have been checked.
+
+- **Railway:** root directory `backend`, Python 3.12, install with
+  `pip install -r requirements.txt` (including tested dependency constraints),
+  start with the command in `backend/Procfile`, HTTP health check `/health`.
+  Hosted startup requires production mode, explicit model, a configured key
+  and an exact HTTPS CORS allowlist; the key must also pass the separate live QA.
+- **Vercel:** root directory `frontend`, Node 24.x, Next.js framework.
+  `frontend/vercel.json` uses the lockfile and checks hosted variables before
+  building. Set `NEXT_PUBLIC_API_BASE_URL` to the matching HTTPS backend and
+  `NEXT_PUBLIC_USE_MOCK_FALLBACK=false`. Never expose any AI key in the frontend.
 
 ## Round 2 Scope
 - **Built:** Stateless split-pane workflow, `10–8,000` char validation (no silent truncation), exact-substring evidence gate, nonce-framed Gemini extraction (`response_json_schema`), single transient retry (`12s` primary / `0.5s` backoff / `6s` cap), safe fallback, inline editing + copy (plain, Markdown, email, WhatsApp questions).
@@ -56,3 +69,11 @@ Zero-login web app that turns messy client messages (WhatsApp, Slack, DM, email)
 - **Shubham Gupta** — AI/ML prompt, nonce guard, question tuning & evaluation
 - **Anand Kumar Behera** — Stateless FastAPI backend, schema contract, evidence gate, fallbacks, zero-body logging & deployment
 - **Shivean Bhatt** — Product/research, acceptance criteria, clarification-question rules & testing coordination
+
+## Round 3 local regression gate
+
+On the integrated Round 3 branch, use `python scripts/regression.py --install`
+from a Python 3.12 virtual environment on Linux/WSL with Node 24, then
+`python scripts/regression.py` for subsequent runs. See [QA guide](qa/README.md)
+for coverage, test artifacts, winter animation verification and CI details.
+The gate is offline and does not establish live Gemini accuracy or deploy.

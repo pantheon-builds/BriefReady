@@ -71,6 +71,7 @@ def validate_checklist(
     req_tokens: list[tuple[str, set[str]]] = [
         (req.id or f"req_{idx}", _tokens(f"{req.text} {req.quote}"))
         for idx, req in enumerate(confirmed, start=1)
+        if req.polarity != "negative" and req.claim_type != "exclusion"
     ]
 
     validated: list[ChecklistItem] = []
@@ -82,11 +83,12 @@ def validate_checklist(
         linked = [req_id for req_id, r_toks in req_tokens if item_toks and (item_toks & r_toks)]
 
         status = item.status
-        if status == "confirmed" and not linked:
+        covered = set().union(*(r_toks for req_id, r_toks in req_tokens if req_id in linked))
+        if status == "confirmed" and (not linked or not item_toks.issubset(covered)):
             status = "to_be_confirmed"
             warnings.append(
                 f"Checklist item {chk_id} downgraded to to_be_confirmed "
-                "(no linked verified requirement)."
+                "(not fully supported by linked verified requirements)."
             )
 
         validated.append(

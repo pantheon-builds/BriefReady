@@ -7,7 +7,7 @@ Stateless FastAPI service for **BriefReady** (Team Pantheon, CodeUnited India 20
 - **Interactive docs:** https://api-production-91acde54.up.railway.app/docs
 
 ## Structure
-- `main.py` — FastAPI app, `create_app()`, CORS, metadata-only logging middleware, `422` input stripping, `X-Real-IP` sliding-window rate limiter + concurrency semaphore (`429 RATE_LIMITED` + `Retry-After`), `500 INTERNAL_ERROR`, production Swagger/OpenAPI disablement (`APP_ENV=production` / `ENVIRONMENT=production`), `GET /health`, `POST /api/parse-whatsapp`, `POST /api/parse-whatsapp-zip`, and `POST /api/extract`
+- `main.py` — FastAPI app, `create_app()`, CORS, metadata-only logging middleware, `422` input stripping, ASGI-client-address sliding-window rate limiter + concurrency semaphore (`429 RATE_LIMITED` + `Retry-After`), `500 INTERNAL_ERROR`, production Swagger/OpenAPI disablement (`APP_ENV=production` / `ENVIRONMENT=production`), `GET /health`, `POST /api/parse-whatsapp`, `POST /api/parse-whatsapp-zip`, and `POST /api/extract`
 - `whatsapp_parser.py` — Zero-dependency speaker-preserving WhatsApp parser (no `whatstk`/GPL): Unicode normalization, dual iOS/Android headers, system-notice reset, whole-file DMY/MDY disambiguation, role assignment (`m001`, `m002`, …), and safe `.zip` extractor (`15 MB` cap, skips `__MACOSX/`, blocks traversal)
 - `config.py` — Environment settings via `python-dotenv` + Pydantic (`APP_ENV` / `ENVIRONMENT` alias, per-IP minute/daily + global daily caps)
 - `schemas.py` — Strict Pydantic v2 `schema_version="3.0"` models (backward-compatible with Round 2) with additive `project_title`, `client_name`, `blocked_claims`, `gate_stats`, `superseded_by`, `speaker`, and flat Layer 0 draft metadata
@@ -17,9 +17,9 @@ Stateless FastAPI service for **BriefReady** (Team Pantheon, CodeUnited India 20
 - `checklist_validator.py` — Links `confirmed` checklist tasks to verified `req_*` IDs; downgrades unlinked `confirmed` tasks to `to_be_confirmed`
 - `rate_limit.py` — Zero-Redis in-memory `collections.deque` sliding-window limiter (`10/min`, `60/day` per IP, `500/day` global cap) for single-worker deployment
 - `llm_adapter.py` — Gemini extraction boundary (`12s` primary, max `1` retry on transient network/`429`/`5xx`, `0.5s` backoff, `6s` client cap / `>=10s` server deadline, SDK retries disabled, truncation rejected) wired to Layer 1 + Layer 2 judge
-- `ai_ml/` — Per-request nonce guard, 18-rule Layer 0 extraction prompt, batched Layer 2 gray-zone Gemini judge (`judge.py`), deterministic project classification/normalization/readiness rubrics (capped at `69` while blockers remain), question tuning, and 37-case offline safety evaluator
+- `ai_ml/` — Per-request nonce guard, 19-rule Layer 0 extraction prompt, batched Layer 2 gray-zone Gemini judge (`judge.py`), deterministic project classification/normalization/readiness rubrics (capped at `69` while blockers remain), question tuning, and 37-case offline safety and 10-case quality evaluator
 - `fallback.py` — Deterministic, schema-valid fallback with zero `Confirmed` claims (`readiness.score=0`, dynamic `gate_stats`)
-- `tests/` — Offline pytest suite (`101` tests across backend + `ai_ml/`, including all 10 mandatory EN + Hinglish adversarial regression cases)
+- `tests/` — Offline pytest suite (`158` tests across backend + `ai_ml/`, including the 50-case prompt matrix, including all 10 mandatory EN + Hinglish adversarial regression cases)
 
 ## Local Setup & Tests
 ```bash
@@ -80,7 +80,7 @@ See `.env.example`. Never commit `.env` or API keys.
 | Variable | Default | Notes |
 |---|---|---|
 | `APP_ENV` / `ENVIRONMENT` | `development` | Set to `production` to disable `/docs`, `/redoc`, and `/openapi.json` |
-| `CORS_ORIGINS` | `http://localhost:3000` | Production: `https://briefready-wheat-nine.vercel.app,http://localhost:3000` |
+| `CORS_ORIGINS` | `http://localhost:3000` | Production: `https://briefready-wheat-nine.vercel.app` |
 | `GEMINI_API_KEY` | *(empty)* | Set in host secrets; empty returns safe fallback |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Verified live via `response_json_schema` |
 | `GEMINI_TEMPERATURE` | `0.1` | Extraction temperature |
@@ -90,7 +90,7 @@ See `.env.example`. Never commit `.env` or API keys.
 | `LLM_MAX_RETRIES` | `1` | Transient errors only (`429`, `5xx`, timeout, network) |
 | `LLM_RETRY_BACKOFF_SECONDS` | `0.5` | Delay before retry (bounded `Retry-After` respected) |
 | `LLM_RETRY_TIMEOUT_SECONDS` | `6.0` | Client-side retry cap (server deadline kept `>=10s`) |
-| `RATE_LIMIT_REQUESTS` | `10` | Max calls per IP (`X-Real-IP`) per window |
+| `RATE_LIMIT_REQUESTS` | `10` | Max calls per trusted ASGI client address per window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Short sliding-window duration |
 | `RATE_LIMIT_DAILY_PER_IP` | `60` | Max calls per IP per 24h |
 | `RATE_LIMIT_GLOBAL_DAILY` | `500` | Global daily cap across all IPs |
@@ -98,15 +98,30 @@ See `.env.example`. Never commit `.env` or API keys.
 
 ## Railway Deployment & Rollback
 - **Root directory:** `backend`
-- **Build command:** `pip install -r requirements.txt`
-- **Start command:** `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log` (`Procfile`)
+- **Runtime and build:** Python 3.12 (`.python-version`); `pip install -r requirements.txt` uses Railpack-compatible dependency ranges; the reviewed local snapshot is retained in `constraints-release.txt`.
+- **Start command:** `python release_preflight.py && exec uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log` (`Procfile`). Use the guarded command in Railway if a dashboard override exists.
 - **Health check path:** `/health`
 - **Rollback steps:**
   1. In Railway dashboard → `briefready-backend` → `api` → **Deployments**, click the previous healthy Round 2 deployment (`d7df1d1` / `212bf11`) and select **Redeploy**.
   2. Verify `GET /health` returns `{"status":"ok"}` and one `POST /api/extract` smoke check returns `200`.
 
+Hosted startup checks configuration and key presence only; a healthy service is not proof of successful Gemini extraction. See [release runbook](../qa/RELEASE_READINESS.md).
+
 ## Known Limitations
 - Conflict detection uses conservative deterministic rules for common INR budgets, durations, dates, page/screen counts, and core deliverables.
 - Readiness scores are heuristic indicators derived from validated fields and capped at `69` while blockers remain.
-- The 37-case `ai_ml.evaluation.evaluator` measures offline input/nonce safety checks only, not live Gemini accuracy.
+- The `ai_ml.evaluation.evaluator` measures 37 offline input/nonce safety checks and 10 deterministic quality checks, not live Gemini accuracy.
 - Rate limiting is in-memory and scoped to `--workers 1`.
+
+
+### Proxy trust and request bounds
+
+The application does not trust caller-supplied X-Real-IP or X-Forwarded-For
+headers. Configure Uvicorn forwarded-header trust only for verified ingress
+proxy addresses/CIDRs, and verify distinct clients resolve correctly before
+deployment; otherwise clients behind a shared proxy may share a quota.
+Never set wildcard trust on a directly reachable listener.
+
+Raw POST bodies are bounded before JSON/ZIP parsing (160 KiB extraction,
+3 MiB parser JSON, 15 MiB ZIP). The existing decoded text and message
+limits remain unchanged. Sensitive API responses use no-store and nosniff.

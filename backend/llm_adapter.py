@@ -20,10 +20,10 @@ from ai_ml.quality import (
     normalize_timeline,
     prioritize_missing,
 )
-from ai_ml.question_tuning import tune_questions
+from ai_ml.question_tuning import is_redundant_budget_question, tune_questions
 from checklist_validator import validate_checklist
 from config import Settings
-from conflicts import detect_conflicts
+from conflicts import detect_conflicts, reconcile_budget_conflicts
 from evidence_gate import apply_evidence_gate
 from fallback import build_fallback_response
 from schemas import (
@@ -65,7 +65,10 @@ def _extract_raw_text(response: Any) -> str:
     return raw_text
 
 
-def _call_gemini(original_request: str, settings: Settings, timeout_seconds: float) -> str:
+def _call_gemini(
+    original_request: str, settings: Settings, timeout_seconds: float,
+    messages: list[ClientMessage] | None = None,
+) -> str:
     # Gemini rejects server deadlines < 10s with 400; enforce exact timeout client-side via httpx.
     server_timeout_ms = max(10_000, int(timeout_seconds * 1000))
     thinking_config = (
@@ -82,7 +85,17 @@ def _call_gemini(original_request: str, settings: Settings, timeout_seconds: flo
         thinking_config=thinking_config,
     )
 
-    guarded = guard_client_message(original_request)
+    # Keep the server-owned request text unchanged for spans, but provide the
+    # model with the actual ordered message IDs and roles rather than a bare
+    # concatenation. JSON framing can expand escapes beyond the raw input cap.
+    if messages is not None:
+        framed_payload = json.dumps(
+            {"ordered_messages": [{"id": m.id, "sender": m.sender, "text": m.text} for m in messages]},
+            ensure_ascii=False,
+        )
+        guarded = guard_client_message(framed_payload, max_chars=100_000)
+    else:
+        guarded = guard_client_message(original_request)
     user_prompt = build_user_prompt(guarded.framed_message)
     with httpx.Client(timeout=timeout_seconds) as http_client:
         # Disable SDK-level retries so our bounded retry loop is the sole retry authority.
@@ -215,7 +228,6 @@ def extract_brief(
             ),
         )
 
-    invoke = caller or _call_gemini
     max_attempts = 1 + settings.llm_max_retries
     overall_start = time.perf_counter()
     # Reserve total wall-clock budget for extraction + optional retry + Layer 2 judge.
@@ -238,7 +250,11 @@ def extract_brief(
         )
         start = time.perf_counter()
         try:
-            raw_text = invoke(original_request, settings, timeout_s)
+            raw_text = (
+                caller(original_request, settings, timeout_s)
+                if caller is not None else
+                _call_gemini(original_request, settings, timeout_s, resolved_messages)
+            )
             draft = _parse_draft(raw_text)
             duration_ms = (time.perf_counter() - start) * 1000
             gated_result = apply_evidence_gate(
@@ -290,11 +306,14 @@ def extract_brief(
             message=last_message,
         )
 
+    conflicts = detect_conflicts(resolved_messages)
+    gated_result = reconcile_budget_conflicts(gated_result, conflicts)
+
     # Layer 2 judge runs only for live calls (caller is None) or explicitly injected judge_caller.
     if caller is None or judge_caller is not None:
         elapsed_s = time.perf_counter() - overall_start
         remaining_s = total_budget_s - elapsed_s
-        judge_timeout_s = min(6.0, remaining_s) if remaining_s >= 1.0 else 0.0
+        judge_timeout_s = min(6.0, settings.llm_timeout_seconds, remaining_s) if remaining_s >= 1.0 else 0.0
         gated_result = apply_layer2_judge(
             gated_result,
             settings,
@@ -303,9 +322,7 @@ def extract_brief(
         )
 
     payload = gated_result.model_dump()
-    tuned_questions = tune_questions(payload, limit=5)
     prioritized_missing = prioritize_missing(payload.get("missing", []), original_request)
-    conflicts = detect_conflicts(resolved_messages)
     validated_checklist, checklist_warnings = validate_checklist(
         gated_result.checklist, gated_result.confirmed
     )
@@ -318,22 +335,20 @@ def extract_brief(
         )
 
     category_data = classify_project(original_request, override=rubric_override)
-    # Never report a superseded or unresolved competing budget as the current normalized value.
-    budget_conflicts = [c for c in conflicts if c.topic == "budget"]
-    if any(c.status == "unresolved" for c in budget_conflicts):
-        budget_data = None
-    elif budget_conflicts:
-        latest_budget = budget_conflicts[-1]
-        cur_idx = latest_budget.current_statement_index
-        cur_quote = (
-            latest_budget.statements[cur_idx].quote
-            if cur_idx is not None and 0 <= cur_idx < len(latest_budget.statements)
-            else original_request
-        )
-        budget_data = normalize_budget(cur_quote)
-    else:
-        budget_data = normalize_budget(original_request)
+    budget_data = normalize_budget(original_request)
     timeline_data = normalize_timeline(original_request)
+    # Never present the first of several conflicting terms as a final value.
+    # For a correction, normalize only the last explicitly corrected statement.
+    for conflict in conflicts:
+        if conflict.topic not in {"budget", "timeline"}:
+            continue
+        current = conflict.statements[conflict.current_statement_index].quote if (
+            conflict.status == "superseded" and conflict.current_statement_index is not None
+        ) else None
+        if conflict.topic == "budget":
+            budget_data = normalize_budget(current) if current else None
+        else:
+            timeline_data = normalize_timeline(current) if current else None
     readiness_data = assess_readiness(
         original_request,
         payload.get("confirmed", []),
@@ -341,6 +356,25 @@ def extract_brief(
         category_data["category"],
         unresolved_conflicts=unresolved_count,
     )
+    # Remove only generic budget questions when a current value actually
+    # passed evidence verification. Keep specific tax, payment, and scope questions.
+    verified_budget = any(
+        item.polarity not in {"negative", "uncertain"}
+        and item.claim_type != "exclusion"
+        and (item.claim_type == "budget" or "budget" in item.text.casefold())
+        and normalize_budget(item.quote) is not None
+        for item in gated_result.confirmed
+    )
+    if verified_budget and "budget" in readiness_data["validated_fields"] and budget_data is not None:
+        payload["questions"] = [
+            q for q in payload["questions"] if not is_redundant_budget_question(q["question"])
+        ]
+        prioritized_missing = [
+            item for item in prioritized_missing
+            if item["decision"].strip().rstrip(".").casefold()
+            not in {"budget", "exact budget", "final budget", "current budget", "budget confirmation"}
+        ]
+    tuned_questions = tune_questions(payload, limit=5)
     # Suggestions are explicitly separated from facts and carry no source-evidence status.
     suggestions = (
         ["Ask the client to define measurable acceptance criteria."]

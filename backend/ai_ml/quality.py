@@ -6,6 +6,7 @@ never promotes model suggestions or inferred details to confirmed facts.
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from ai_ml.rubrics import CATEGORY_RUBRICS
@@ -19,8 +20,13 @@ CATEGORY_TERMS: dict[str, tuple[str, ...]] = {
     "branding": (r"\bbranding\b", r"\bbrand identity\b", r"\blogo\b", r"\bbrand guidelines\b", r"\bvisual identity\b"),
     "saas": (r"\bsaas\b", r"\bsubscription platform\b", r"\bmulti-tenant\b", r"\btenant\b", r"\bdashboard platform\b"),
 }
-_CATEGORY_NEGATION_RE = re.compile(
-    r"(?i)\b(?:not|no|never|without|exclude|skip|nahi|nahin|nhi|nai|mat|mana|bina)\b"
+_CATEGORY_NEGATION_BEFORE_RE = re.compile(
+    r"(?i)\b(?:not|no|never|without|exclude|skip|nahi|nahin|nhi|nai|mat|bina)"
+    r"(?:\s+(?:need|want|require|for|to|build|create|include|any|a|an|the|our)){0,4}\s*$"
+)
+_CATEGORY_NEGATION_AFTER_RE = re.compile(
+    r"(?i)^\s*(?:(?:abhi|bilkul|filhaal|bhi)\s+)*(?:nahi|nahin|nhi|nai|mat)\b"
+    r"|^\s*(?:is|are)?\s*not\s+(?:needed|required|wanted|included)\b"
 )
 _PROVIDED_LOGO_RE = re.compile(
     r"(?i)\b(?:will\s+)?(?:provide|share|send|supply|give|already\s+have)\s+(?:our\s+|the\s+|a\s+)?logo\b"
@@ -37,17 +43,20 @@ BLOCKER_SCORE_CAP = 69
 
 
 def classify_project(source: str, override: str | None = None) -> dict[str, Any]:
-    # Ignore negated sentences ("NOT a mobile app", "website abhi nahi") and client-provided logos.
-    positive_sentences = [
-        sent.strip()
-        for sent in re.split(r"[.;!?\n]+", source)
-        if sent.strip() and not _CATEGORY_NEGATION_RE.search(sent)
-    ]
-    cleaned = _PROVIDED_LOGO_RE.sub(" ", " ".join(positive_sentences)).casefold()
+    # Suppress only the negated category, not unrelated positive scope in the same sentence.
+    cleaned = _PROVIDED_LOGO_RE.sub(" ", source).casefold()
+    clauses = re.split(r"[.;!?\n,]+", cleaned)
+    def has_positive_category(pattern: str) -> bool:
+        for clause in clauses:
+            for match in re.finditer(pattern, clause):
+                if not (_CATEGORY_NEGATION_BEFORE_RE.search(clause[:match.start()])
+                        or _CATEGORY_NEGATION_AFTER_RE.search(clause[match.end():])):
+                    return True
+        return False
     hits = [
         key
         for key, patterns in CATEGORY_TERMS.items()
-        if any(re.search(pattern, cleaned) for pattern in patterns)
+        if any(has_positive_category(pattern) for pattern in patterns)
     ]
     if override and override in CATEGORY_LABELS:
         return {
@@ -148,6 +157,40 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
     }
 
 
+_MONTHS = {
+    name: month for month, names in enumerate((
+        ("jan", "january"), ("feb", "february"), ("mar", "march"),
+        ("apr", "april"), ("may",), ("jun", "june"), ("jul", "july"),
+        ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"),
+        ("nov", "november"), ("dec", "december"),
+    ), 1) for name in names
+}
+
+
+def _explicit_calendar_date(raw: str) -> tuple[str | None, bool]:
+    """Normalize only a complete, standalone date; never infer a year or choose an alternative."""
+    iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    if iso:
+        year, month, day = map(int, iso.groups())
+    else:
+        day_first = re.fullmatch(r"(\d{1,2})\s+([a-z]+)\s+(\d{4})", raw, re.I)
+        month_first = re.fullmatch(r"([a-z]+)\s+(\d{1,2}),?\s+(\d{4})", raw, re.I)
+        if day_first:
+            d, name, y = day_first.groups()
+        elif month_first:
+            name, d, y = month_first.groups()
+        else:
+            return None, False
+        month = _MONTHS.get(name.casefold(), 0)
+        if not month:
+            return None, False
+        year, day = int(y), int(d)
+    try:
+        return date(year, month, day).isoformat(), False
+    except ValueError:
+        return None, True
+
+
 def normalize_timeline(source: str) -> dict[str, Any] | None:
     # Do not interpret ambiguous numeric dates or relative phrases as calendar dates.
     patterns = [
@@ -167,10 +210,11 @@ def normalize_timeline(source: str) -> dict[str, Any] | None:
                     raw,
                 )
             )
+            normalized, invalid = _explicit_calendar_date(raw)
             return {
                 "original_text": raw,
-                "normalized_date": None,
-                "is_ambiguous": not explicit,
+                "normalized_date": normalized,
+                "is_ambiguous": not explicit or invalid,
                 "kind": "explicit_date" if explicit else "relative_or_vague",
             }
     return None

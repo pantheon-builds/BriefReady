@@ -86,10 +86,16 @@ class ExtractRequest(_StrictModel):
     def resolved_messages(self) -> list[ClientMessage]:
         """Return ordered messages with stable IDs (auto-parsing WhatsApp exports)."""
         if self.messages is not None:
-            return [
-                msg.model_copy(update={"id": msg.id or f"msg_{idx}"})
-                for idx, msg in enumerate(self.messages, start=1)
-            ]
+            used = {msg.id for msg in self.messages if msg.id is not None}
+            resolved = []
+            for idx, msg in enumerate(self.messages, start=1):
+                candidate = msg.id or f"msg_{idx}"
+                while msg.id is None and candidate in used:
+                    idx += 1
+                    candidate = f"msg_{idx}"
+                used.add(candidate)
+                resolved.append(msg.model_copy(update={"id": candidate}))
+            return resolved
         assert self.request_text is not None
         if is_whatsapp_export(self.request_text):
             parsed = parse_whatsapp_chat(self.request_text, user_sender_name=self.user_sender_name)

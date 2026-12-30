@@ -1576,6 +1576,11 @@ html.theme-transitioning .prompt-glow-halo {
   transition: opacity 0.35s ease;
 }
 
+@media (max-width: 639px) {
+  /* Match the entry panel's 16px mobile gutters before the canvas engine mounts. */
+  #prompt-snow-physics { left: -16px; width: calc(100% + 32px); }
+}
+
 .prompt-sheet-card {
   box-shadow: var(--shadow-sheet), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
   border: 1px solid rgba(148, 163, 184, 0.32);
@@ -1899,4 +1904,58 @@ body.snow-off .snow-toggle-btn {
 #pet-mouth-sunlit,
 #pet-sun-rays {
   transition: opacity 0.22s ease;
+}
+/* Round 3: additive trust, privacy and review controls. Existing creative layers unchanged. */
+:root { --ink-muted: #66645E; --on-confirmed: #ffffff; }
+.dark { --ink-muted: #A6A6AE; --on-confirmed: #10241d; }
+.r3-card { border:1px solid var(--border); background:var(--surface-subtle); border-radius:12px; padding:12px; color:var(--ink); overflow-wrap:anywhere; }
+.r3-chip { display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-height:28px; min-width:24px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:var(--ink-secondary); padding:4px 9px; font-size:12px; cursor:pointer; }
+.r3-chip:hover,.r3-chip[aria-pressed=true] { border-color:var(--confirmed); color:var(--confirmed); background:var(--confirmed-bg); }
+/* Maintain AA contrast over the translucent light-mode active chip surface. */
+html:not(.dark) .r3-chip:hover,html:not(.dark) .r3-chip[aria-pressed=true] { color:#0b6a63; }
+.r3-chip:disabled { opacity:.5; cursor:not-allowed; }
+.r3-input { min-height:30px; max-width:100%; border:1px solid var(--border-strong); border-radius:8px; padding:6px 8px; background:var(--surface); color:var(--ink); font-size:14px; }
+.r3-provenance { display:table; font-size:11px; border-radius:999px; padding:2px 7px; margin-top:4px; color:var(--unclear); background:var(--unclear-bg); }
+.r3-provenance[data-provenance=source_verified] { color:var(--confirmed); background:var(--confirmed-bg); }
+.r3-progress { height:6px; background:var(--border-strong); border-radius:5px; overflow:hidden; }
+.r3-progress > div { height:100%; transition:width .3s; }
+.r3-modal { color:var(--ink); background:var(--surface); border:1px solid var(--border-strong); border-radius:16px; padding:0; max-width:min(560px,calc(100vw - 24px)); width:100%; max-height:85dvh; margin:auto; overflow:auto; box-shadow:var(--shadow-float); }
+.r3-modal::backdrop { background:rgba(0,0,0,.45); backdrop-filter:blur(3px); }
+.r3-modal-inner { padding:18px; }
+.r3-sheet { max-height:min(62dvh,520px); overscroll-behavior:contain; }
+.ev-pulse { animation:r3-evidence-pulse .7s ease-out 2; }
+@keyframes r3-evidence-pulse { 50% { box-shadow:0 0 0 3px var(--confirmed); } }
+#stage-studio [data-claim-id] { overflow-wrap:anywhere; }
+button:focus-visible,a:focus-visible,summary:focus-visible,mark:focus-visible,[contenteditable]:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible { outline:2px solid var(--confirmed); outline-offset:3px; }
+#stage-studio .row-actions button, #pet-tuck-btn, #pet-shell { min-width:24px; min-height:24px; }
+@media(max-width:1023px) {
+  .r3-sheet { margin:auto 0 0; border-radius:16px 16px 0 0; max-width:100%; }
+  textarea,input,.r3-input { font-size:16px!important; }
+  .r3-chip { min-height:32px; }
+}
+@media(prefers-reduced-motion:reduce) { .ev-pulse { animation-duration:0.01ms; } }
+@media print {
+  body:has(#r3-print-document) > :not(#r3-print-document) { display:none!important; }
+  body:has(#r3-print-document) #r3-print-document, body:has(#r3-print-document) #r3-print-document * { visibility:visible!important; }
+  #r3-print-document { display:block!important; position:static; width:100%; padding:0; margin:0; color:#111; background:#fff; }
+  #r3-print-document h1 { font-size:24pt; margin-bottom:12pt; }
+  #r3-print-document pre { white-space:pre-wrap; font:11pt/1.55 sans-serif; overflow-wrap:anywhere; }
+  html, body, main, #stage-studio { overflow:visible!important; height:auto!important; max-height:none!important; }
+  dialog, canvas, #pet-dock { display:none!important; }
+}
+
+/* Fixed footprint: the visual shrinks symmetrically, adjacent controls stay put. */
+.r3-morph-split,.r3-morph-button {position:relative;isolation:isolate;overflow:visible;min-height:34px;}
+.r3-morph-split.is-copied,.r3-morph-button.is-copied {background:transparent!important;box-shadow:none!important;}
+.r3-morph-split.is-copied > *, .r3-morph-button.is-copied > span {opacity:0;}
+.r3-morph-split.is-copied::after,.r3-morph-button.is-copied::after {content:"✓"; position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:10px;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:18px;pointer-events:none;animation:r3-copy-center .2s ease-out both;}
+@keyframes r3-copy-center {from {width:100%;opacity:.7} to {width:34px;opacity:1}}
+@media(prefers-reduced-motion:reduce){.r3-morph-split.is-copied::after,.r3-morph-button.is-copied::after{animation:none}}
+
+
+/* Paint the root as well as the body so translucent dark panels never expose
+   a white canvas during a theme change. Keep reduced-motion toggles instant. */
+html.dark { background-color: var(--bg); color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  body, .seg-btn, .inline-editable { transition: none !important; }
 }

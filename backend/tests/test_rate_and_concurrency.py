@@ -97,37 +97,24 @@ def test_daily_per_ip_and_global_limits_enforce_and_reset() -> None:
     assert limiter.allow("ip-1") == (True, 0)
 
 
-def test_x_real_ip_takes_precedence_over_x_forwarded_for(monkeypatch) -> None:
+def test_client_forwarding_headers_cannot_bypass_rate_limit(monkeypatch) -> None:
     limiter = SlidingWindowRateLimiter(max_requests=1, window_seconds=60.0)
     monkeypatch.setattr(main, "_rate_limiter", limiter)
     monkeypatch.setattr(main, "extract_brief", _stub_extract)
-
-    client = TestClient(main.app)
     body = {"request_text": "Build a website with a contact form."}
+    client = TestClient(main.app, client=("203.0.113.10", 1234))
+    assert client.post("/api/extract", json=body, headers={"X-Real-IP": "198.51.100.1"}).status_code == 200
+    assert client.post("/api/extract", json=body, headers={"X-Real-IP": "198.51.100.2", "X-Forwarded-For": "198.51.100.3"}).status_code == 429
+    other = TestClient(main.app, client=("203.0.113.11", 1234))
+    assert other.post("/api/extract", json=body).status_code == 200
 
-    first = client.post(
-        "/api/extract",
-        json=body,
-        headers={"X-Real-IP": "203.0.113.10", "X-Forwarded-For": "198.51.100.1"},
-    )
-    assert first.status_code == 200
 
-    # Same X-Real-IP with spoofed X-Forwarded-For must still be blocked.
-    spoofed = client.post(
-        "/api/extract",
-        json=body,
-        headers={"X-Real-IP": "203.0.113.10", "X-Forwarded-For": "198.51.100.2"},
-    )
-    assert spoofed.status_code == 429
-    assert spoofed.json()["code"] == "RATE_LIMITED"
-
-    # Distinct X-Real-IP is allowed.
-    other = client.post(
-        "/api/extract",
-        json=body,
-        headers={"X-Real-IP": "203.0.113.11", "X-Forwarded-For": "198.51.100.1"},
-    )
-    assert other.status_code == 200
+def test_exhausted_global_quota_does_not_allocate_new_buckets():
+    limiter = SlidingWindowRateLimiter(10, 60.0, max_daily_per_ip=60, max_global_daily=1)
+    assert limiter.allow("first")[0]
+    for i in range(2000):
+        assert not limiter.allow(f"rejected-{i}")[0]
+    assert len(limiter._buckets) == len(limiter._daily_buckets) == 1
 
 
 def test_production_disables_swagger_and_openapi() -> None:

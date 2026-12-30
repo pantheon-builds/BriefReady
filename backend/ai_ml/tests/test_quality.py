@@ -25,6 +25,20 @@ def test_ambiguous_numeric_date_is_not_normalized():
     result = normalize_timeline("Deadline 5/1")
     assert result["normalized_date"] is None
 
+
+def test_complete_calendar_dates_are_normalized_without_guessing():
+    for raw in ("15 January 2027", "January 15, 2027", "2027-01-15"):
+        result = normalize_timeline(f"The deadline is {raw}.")
+        assert result["original_text"] == raw
+        assert result["normalized_date"] == "2027-01-15"
+        assert result["is_ambiguous"] is False
+    for raw in ("15 January", "5/1", "15 January 2027 or 20 January 2027", "next week"):
+        assert normalize_timeline(f"Deadline {raw}.")["normalized_date"] is None
+    invalid = normalize_timeline("Deadline 29 February 2027.")
+    assert invalid["normalized_date"] is None
+    assert invalid["is_ambiguous"] is True
+    assert normalize_timeline("Deadline 29 February 2028.")["normalized_date"] == "2028-02-29"
+
 def test_readiness_is_deterministic_and_reports_blockers():
     a = assess_readiness("Build a website", [], [], "web")
     b = assess_readiness("Build a website", [], [], "web")
@@ -115,3 +129,10 @@ def test_normalize_budget_without_currency_symbol():
     assert b11 is not None
     assert b11["amount"] == 110000.0
     assert str(b11["amount"]) == "110000.0"
+
+
+def test_negations_do_not_hide_unrelated_positive_scope():
+    assert classify_project("Build a website without mobile app")['category'] == 'web'
+    assert classify_project("Build a website with no login")['category'] == 'web'
+    assert classify_project("Website mein payment gateway mat lagana")['category'] == 'web'
+    assert classify_project("Build a website, not a mobile app")['category'] == 'web'

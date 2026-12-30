@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from config import Settings, get_settings
 from llm_adapter import extract_brief
 from rate_limit import SlidingWindowRateLimiter
+from security import RequestBodyLimitMiddleware
 from schemas import (
     BriefResponse,
     ClientMessage,
@@ -42,13 +43,7 @@ logger = logging.getLogger("briefready.api")
 
 
 def _client_key(request: Request) -> str:
-    # Prefer Railway's trusted X-Real-IP header; fall back to X-Forwarded-For then socket host.
-    real_ip = request.headers.get("x-real-ip", "").strip()
-    if real_ip:
-        return real_ip
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip() or "unknown"
+    # ASGI server owns proxy trust. Never accept client-supplied forwarding headers here.
     return request.client.host if request.client else "unknown"
 
 
@@ -62,6 +57,7 @@ def create_app(app_settings: Settings) -> FastAPI:
         openapi_url="/openapi.json" if docs_enabled else None,
     )
 
+    application.add_middleware(RequestBodyLimitMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origin_list,
@@ -75,6 +71,7 @@ def create_app(app_settings: Settings) -> FastAPI:
         # Zero-body logging: metadata only (never log headers, query strings, bodies, or keys).
         request_id = uuid.uuid4().hex[:8]
         start = time.perf_counter()
+        path = request.url.path if request.url.path in {"/health", "/api/extract", "/api/parse-whatsapp", "/api/parse-whatsapp-zip", "/docs", "/openapi.json"} else "<other>"
         try:
             response = await call_next(request)
         except Exception:
@@ -83,10 +80,10 @@ def create_app(app_settings: Settings) -> FastAPI:
                 "request_id=%s method=%s path=%s status=500 code=INTERNAL_ERROR duration_ms=%.1f",
                 request_id,
                 request.method,
-                request.url.path,
+                path,
                 duration_ms,
             )
-            return JSONResponse(
+            response = JSONResponse(
                 status_code=500,
                 content={
                     "code": "INTERNAL_ERROR",
@@ -94,12 +91,15 @@ def create_app(app_settings: Settings) -> FastAPI:
                 },
             )
 
+        if path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
         duration_ms = (time.perf_counter() - start) * 1000
         logger.info(
             "request_id=%s method=%s path=%s status=%d duration_ms=%.1f",
             request_id,
             request.method,
-            request.url.path,
+            path,
             response.status_code,
             duration_ms,
         )
@@ -133,7 +133,7 @@ def create_app(app_settings: Settings) -> FastAPI:
                     "detail": "Too many requests. Please wait a moment and retry.",
                 },
             )
-        parsed = parse_whatsapp_chat(payload.text, user_sender_name=payload.user_sender_name)
+        parsed = await asyncio.to_thread(parse_whatsapp_chat, payload.text, user_sender_name=payload.user_sender_name)
         return ParseWhatsAppResponse(
             date_order=parsed.date_order,
             dropped_system_lines=parsed.dropped_system_lines,
@@ -172,13 +172,13 @@ def create_app(app_settings: Settings) -> FastAPI:
                 content={"code": "PAYLOAD_TOO_LARGE", "detail": "ZIP upload exceeds the 15 MB limit."},
             )
         try:
-            chat_text = extract_chat_text_from_zip(raw_zip)
+            chat_text = await asyncio.to_thread(extract_chat_text_from_zip, raw_zip)
         except ValueError as exc:
             return JSONResponse(
                 status_code=400,
                 content={"code": "INVALID_ZIP", "detail": str(exc)},
             )
-        parsed = parse_whatsapp_chat(chat_text, user_sender_name=user_sender_name)
+        parsed = await asyncio.to_thread(parse_whatsapp_chat, chat_text, user_sender_name=user_sender_name)
         return ParseWhatsAppResponse(
             date_order=parsed.date_order,
             dropped_system_lines=parsed.dropped_system_lines,
