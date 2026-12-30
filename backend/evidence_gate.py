@@ -236,6 +236,14 @@ def _token_overlap(claim_text: str, source_text: str) -> float:
     return len(c_tokens & s_tokens) / len(c_tokens)
 
 
+_ASSENT_WORDS = frozenset({"yes", "ok", "okay", "done", "confirmed", "haan", "han", "theek", "thik", "hai", "pakka", "final", "approved", "agreed"})
+
+
+def _is_bare_assent(text: str) -> bool:
+    words = [t.casefold() for t in _WORD_RE.findall(text)]
+    return bool(words) and all(word in _ASSENT_WORDS for word in words)
+
+
 def _client_assented_after(
     messages: list[ClientMessage],
     cited_indices: list[int],
@@ -249,11 +257,7 @@ def _client_assented_after(
             continue
         # A bare, immediate affirmative response can assent; a conditional,
         # rejected, or unrelated response cannot approve a previous proposal.
-        words = [t.casefold() for t in _WORD_RE.findall(msg.text)]
-        return bool(words) and all(
-            word in {"yes", "ok", "okay", "done", "confirmed", "haan", "han", "theek", "thik", "hai", "pakka", "final", "approved", "agreed"}
-            for word in words
-        )
+        return _is_bare_assent(msg.text)
     return False
 
 
@@ -380,6 +384,27 @@ def apply_evidence_gate(
         span, matched_msg, matched_ids, _ratio = _find_scoped_span(
             raw_quote, cited_ids, resolved_messages, msg_by_id
         )
+        # A model may quote only "Yes, confirmed" instead of the approved
+        # deliverable. Recover the exact immediately preceding proposal only
+        # when every substantive claim token is present in that proposal.
+        assent_id = None
+        if (span is not None and matched_msg is not None
+                and matched_msg.sender.casefold() == "client"
+                and _is_bare_assent(matched_msg.text)
+                and raw_quote.strip().casefold() == matched_msg.text.strip().casefold()
+                and item.polarity in (None, "positive")):
+            idx = msg_index[span.message_id]
+            previous = resolved_messages[idx - 1] if idx > 0 else None
+            boilerplate = {"client", "confirmed", "approved", "accepted", "agreed", "include", "inclusion", "has"}
+            substantive = _content_tokens(item.text) - boilerplate
+            if (previous is not None and previous.sender.casefold() == "freelancer"
+                    and substantive and substantive <= _content_tokens(previous.text)
+                    and previous.id and _passes_min_quote_length(previous.text, item.claim_type)):
+                proposal_span = resolve_quote_span(previous.text, [previous])
+                if proposal_span is not None:
+                    assent_id = span.message_id
+                    span, matched_msg, matched_ids = proposal_span, previous, [previous.id]
+                    min_len_ok = True
         if not min_len_ok or span is None or matched_msg is None:
             codes: list[str] = []
             if not min_len_ok:
@@ -428,6 +453,10 @@ def apply_evidence_gate(
                     )
                 )
                 continue
+
+        if assent_id is not None:
+            active_ids = active_ids + [assent_id]
+            cited_roles.add("client")
 
         # Step 4: Full-clause negation & uncertainty (EN + Hinglish).
         if item.polarity == "uncertain" or _has_uncertainty(clause) or _has_uncertainty(raw_quote):

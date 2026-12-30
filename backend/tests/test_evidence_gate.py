@@ -463,3 +463,35 @@ def test_multicomma_quote_with_period_does_not_bleed_into_next_negated_sentence(
     res = apply_evidence_gate(src, draft)
     assert len(res.confirmed) == 1
     assert res.blocked_claims == []
+
+
+def test_bare_assent_quote_recovers_exact_supported_proposal():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, confirmed.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='The client confirmed the inclusion of a contact form.', quote='Yes, confirmed.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert len(result.confirmed) == 1
+    fact = result.confirmed[0]
+    assert fact.quote == msgs[0].text
+    assert fact.span.message_id == 'm1'
+    assert fact.source_msg_ids == ['m1', 'm2']
+    assert not fact.needs_judge
+
+
+def test_bare_assent_cannot_reanchor_invented_detail():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, confirmed.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='The client confirmed a contact form and Stripe integration.', quote='Yes, confirmed.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert all(x.span.message_id == 'm2' and x.needs_judge for x in result.confirmed)
+
+
+def test_conditional_assent_cannot_reanchor_proposal():
+    from schemas import ClientMessage
+    msgs = [ClientMessage(id='m1', sender='freelancer', text='Include a contact form.'),
+            ClientMessage(id='m2', sender='client', text='Yes, if time allows.')]
+    draft = LLMDraft(confirmed=[DraftConfirmedItem(text='Include a contact form.', quote='Yes, if time allows.', source_msg_ids=['m2'])])
+    result = apply_evidence_gate(' '.join(m.text for m in msgs), draft, messages=msgs)
+    assert not result.confirmed
