@@ -12,11 +12,25 @@ from typing import Any
 from ai_ml.rubrics import CATEGORY_RUBRICS
 
 CATEGORY_TERMS: dict[str, tuple[str, ...]] = {
-    "web": (r"\bwebsite\b", r"\bweb app\b", r"\bweb application\b", r"\blanding page\b", r"\bwebpage\b", r"\bsite\b"),
+    "web": (
+        r"\bwebsite\b", r"\bweb app\b", r"\bweb application\b", r"\blanding page\b",
+        r"\bwebpage\b", r"\bsite\b", r"\be-?commerce\b", r"\bonline store\b", r"\bportal\b",
+    ),
     "mobile": (r"\bmobile app\b", r"\bandroid app\b", r"\bios app\b", r"\biphone app\b", r"\bandroid\b", r"\bios\b"),
     "branding": (r"\bbranding\b", r"\bbrand identity\b", r"\blogo\b", r"\bbrand guidelines\b", r"\bvisual identity\b"),
     "saas": (r"\bsaas\b", r"\bsubscription platform\b", r"\bmulti-tenant\b", r"\btenant\b", r"\bdashboard platform\b"),
 }
+_CATEGORY_NEGATION_BEFORE_RE = re.compile(
+    r"(?i)\b(?:not|no|never|without|exclude|skip|nahi|nahin|nhi|nai|mat|bina)"
+    r"(?:\s+(?:need|want|require|for|to|build|create|include|any|a|an|the|our)){0,4}\s*$"
+)
+_CATEGORY_NEGATION_AFTER_RE = re.compile(
+    r"(?i)^\s*(?:(?:abhi|bilkul|filhaal|bhi)\s+)*(?:nahi|nahin|nhi|nai|mat)\b"
+    r"|^\s*(?:is|are)?\s*not\s+(?:needed|required|wanted|included)\b"
+)
+_PROVIDED_LOGO_RE = re.compile(
+    r"(?i)\b(?:will\s+)?(?:provide|share|send|supply|give|already\s+have)\s+(?:our\s+|the\s+|a\s+)?logo\b"
+)
 CATEGORY_LABELS = {
     "web": "Web",
     "mobile": "Mobile",
@@ -29,11 +43,20 @@ BLOCKER_SCORE_CAP = 69
 
 
 def classify_project(source: str, override: str | None = None) -> dict[str, Any]:
-    text = source.casefold()
+    # Suppress only the negated category, not unrelated positive scope in the same sentence.
+    cleaned = _PROVIDED_LOGO_RE.sub(" ", source).casefold()
+    clauses = re.split(r"[.;!?\n,]+", cleaned)
+    def has_positive_category(pattern: str) -> bool:
+        for clause in clauses:
+            for match in re.finditer(pattern, clause):
+                if not (_CATEGORY_NEGATION_BEFORE_RE.search(clause[:match.start()])
+                        or _CATEGORY_NEGATION_AFTER_RE.search(clause[match.end():])):
+                    return True
+        return False
     hits = [
         key
         for key, patterns in CATEGORY_TERMS.items()
-        if any(re.search(pattern, text) for pattern in patterns)
+        if any(has_positive_category(pattern) for pattern in patterns)
     ]
     if override and override in CATEGORY_LABELS:
         return {
@@ -62,7 +85,27 @@ def normalize_budget(source: str) -> dict[str, Any] | None:
     )
     match = pattern.search(source)
     if not match:
-        return None
+        # Handle currency-less shorthand preceded by "budget" (e.g. "Budget 1.5L hai").
+        bare = re.search(
+            r"(?i)\bbudget\s+(?:is\s+|around\s+|approx(?:imately)?\s+|about\s+|roughly\s+)?"
+            r"(\d[\d,]*(?:\.\d+)?)\s*(cr|crore|crores|lakh|lakhs|lac|lacs|l|k)\b",
+            source,
+        )
+        if not bare:
+            return None
+        val = float(bare.group(1).replace(",", ""))
+        unit = bare.group(2).casefold()
+        mult = 1000 if unit == "k" else 100000 if unit in {"l", "lakh", "lakhs", "lac", "lacs"} else 10000000
+        approximate = bool(re.search(r"(?i)around|approx|approximately|about|roughly", bare.group(0)))
+        return {
+            "original_text": f"{bare.group(1)}{bare.group(2)}",
+            "currency": "INR",
+            "amount": val * mult,
+            "range": None,
+            "is_range": False,
+            "is_approximate": approximate,
+            "precision": "approximate" if approximate else "stated",
+        }
     raw = match.group(0)
     if match.group(1):
         low = float(match.group(1).replace(",", ""))

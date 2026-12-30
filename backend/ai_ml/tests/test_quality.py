@@ -108,3 +108,26 @@ def test_landing_page_scope_and_duration_deadline_recognized():
     assert "Confirm the budget or budget range." in res["blockers"]
     assert "Agree on acceptance and approval criteria." in res["blockers"]
     assert res["score"] == 57
+
+
+def test_classify_ignores_negated_categories_and_provided_logo_and_adds_web_terms():
+    assert classify_project("Need an e-commerce store with cart")["category"] == "web"
+    assert classify_project("Need a news portal with articles")["category"] == "web"
+    assert classify_project("Redesign our website. We will provide logo and copy.")["category"] == "web"
+    assert classify_project("Dental clinic site chahiye. Mobile app bilkul nahi chahiye.")["category"] == "web"
+    assert classify_project("Logo aur brand identity banwani hai. Blog aur website abhi nahi chahiye.")["category"] == "branding"
+    assert classify_project("Build a responsive company website. NOT a mobile app.")["category"] == "web"
+
+
+def test_normalize_budget_without_currency_symbol():
+    b = normalize_budget("Copy aur photos hum denge. Budget 1.5L hai.")
+    assert b is not None
+    assert b["amount"] == 150000.0
+    assert b["currency"] == "INR"
+
+
+def test_negations_do_not_hide_unrelated_positive_scope():
+    assert classify_project("Build a website without mobile app")['category'] == 'web'
+    assert classify_project("Build a website with no login")['category'] == 'web'
+    assert classify_project("Website mein payment gateway mat lagana")['category'] == 'web'
+    assert classify_project("Build a website, not a mobile app")['category'] == 'web'

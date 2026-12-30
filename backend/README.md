@@ -98,7 +98,7 @@ See `.env.example`. Never commit `.env` or API keys.
 
 ## Railway Deployment & Rollback
 - **Root directory:** `backend`
-- **Runtime and build:** Python 3.12 (`.python-version`); `pip install -r requirements.txt` includes the reviewed runtime constraints.
+- **Runtime and build:** Python 3.12 (`.python-version`); `pip install -r requirements.txt` uses Railpack-compatible dependency ranges; the reviewed local snapshot is retained in `constraints-release.txt`.
 - **Start command:** `python release_preflight.py && exec uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log` (`Procfile`). Use the guarded command in Railway if a dashboard override exists.
 - **Health check path:** `/health`
 - **Rollback steps:**
