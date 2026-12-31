@@ -12,7 +12,7 @@ const fixture=require('./fixtures/railway-round3-synthetic.json')['explicit corr
    await p.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));delete window.axe;});
    await p.addScriptTag({path:path.join(dep,'axe-core','axe.min.js')});
    const result=await p.evaluate(async()=>await window.axe.run());const v=result.violations.filter(v=>['critical','serious'].includes(v.impact));bad+=v.length;console.log(title,JSON.stringify(v.map(x=>({id:x.id,nodes:x.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))));}
- await scan('entry');await p.locator('#entry-textarea').fill('Build a website with contact form. Budget ₹18k. Actually budget ₹12k instead.');await p.locator('#verify-btn').click();await p.getByText('Scope readiness',{exact:true}).waitFor({timeout:90000});await scan('studio light');
+ await scan('entry');await p.locator('#entry-textarea').fill('Build a website with contact form. Budget ₹18k. Actually budget ₹12k instead.');await p.locator('#verify-btn').click();await p.getByText('Readiness',{exact:true}).waitFor({timeout:90000});await scan('studio light');
  await p.locator('#theme-toggle').click();
  await p.waitForFunction(()=>document.documentElement.classList.contains('dark')&&getComputedStyle(document.querySelector('#studio-tab-brief > span:first-child')).color==='rgb(246, 246, 247)'&&getComputedStyle(document.querySelector('#stage-studio h1')).color==='rgb(246, 246, 247)');
  await p.waitForTimeout(600);await scan('studio dark');

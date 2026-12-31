@@ -85,7 +85,7 @@ const winterRequests = new WeakMap();
     metrics.motionResumed=await sample(page,true);
     await page.locator('#entry-textarea').fill('Build a website with contact form. Budget ₹18k. Actually budget ₹12k instead. No payment integration.');
     await page.locator('#verify-btn').click();
-    await page.getByText('Scope readiness',{exact:true}).waitFor({timeout:90000});
+    await page.getByText('Readiness',{exact:true}).waitFor({timeout:90000});
     metrics.studio=await sample(page);
     await page.locator('#new-brief-btn').click();
     await page.locator('#entry-textarea').waitFor();

@@ -9,14 +9,14 @@ const p=await b.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'
 const errors=[],calls=[];p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(r.url().includes('127.0.0.1:8765/api/'))calls.push({url:r.url(),payload:r.postDataJSON()})});p.on('dialog',d=>d.accept());
 await p.goto('http://127.0.0.1:3017',{waitUntil:'domcontentloaded',timeout:120000});
 await p.locator('#entry-textarea').fill('QA fixture: Build a contact form. Budget ₹18k. Actually make it ₹12k instead.');
-await p.locator('#verify-btn').click();await p.getByText('Scope readiness',{exact:true}).waitFor({timeout:90000});
+await p.locator('#verify-btn').click();await p.getByText('Readiness',{exact:true}).waitFor({timeout:90000});
 assert(await p.locator('.quote-chip').count()>=1);await p.locator('.quote-chip').first().click();assert(await p.locator('mark.is-pinned').count());
 assert(await p.getByText('Updated later in chat',{exact:true}).count());
 console.log('PASS local HTTP verified extraction, correction, evidence');
 await p.locator('#new-brief-btn').click();await p.locator('#entry-textarea').waitFor();
 await p.getByRole('button',{name:'Upload WhatsApp'}).click();
 await p.getByLabel('Choose WhatsApp chat export file').setInputFiles({name:'qa.txt',mimeType:'text/plain',buffer:Buffer.from('29/12/26, 10:30 am - Client: QA fixture: Build a contact form. Email qa@example.com\n29/12/26, 10:31 am - Me: I can deliver next week')});
-await p.getByRole('button',{name:'Add to brief'}).click();await p.getByPlaceholder('e.g., Ekansh').fill('Me');await p.locator('#verify-btn').click();await p.getByText('Scope readiness',{exact:true}).waitFor({timeout:90000});
+await p.getByRole('button',{name:'Add to brief'}).click();await p.getByPlaceholder('e.g., Ekansh').fill('Me');await p.locator('#verify-btn').click();await p.getByText('Readiness',{exact:true}).waitFor({timeout:90000});
 assert(calls.some(c=>c.url.endsWith('/parse-whatsapp')));
 assert(calls.every(r=>!JSON.stringify(r.payload).includes('qa@example.com')));
 assert(calls.some(c=>c.url.endsWith('/extract')&&c.payload.messages?.some(m=>m.sender==='freelancer')));
