@@ -1,16 +1,20 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import type { AppStage } from '@/types/brief';
 
 interface HeaderProps {
   stage: AppStage;
   isDark: boolean;
   isMac: boolean;
+  savedCount?: number;
   onGoHome: () => void;
   onNewBrief: () => void;
   winterEnabled: boolean;
   onToggleWinter: () => void;
   onOpenCommands: () => void;
+  onOpenHistory: () => void;
+  onClearDraft?: () => void;
   onToggleTheme: () => void;
 }
 
@@ -18,15 +22,43 @@ export default function Header({
   stage,
   isDark,
   isMac,
+  savedCount = 0,
   onGoHome,
   onNewBrief,
   winterEnabled,
   onToggleWinter,
   onOpenCommands,
+  onOpenHistory,
+  onClearDraft,
   onToggleTheme,
 }: HeaderProps) {
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const privacyWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!privacyOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (privacyWrapRef.current && !privacyWrapRef.current.contains(e.target as Node)) {
+        setPrivacyOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPrivacyOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [privacyOpen]);
+
   return (
-    <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 border-b border-[var(--border)] bg-[var(--surface-header)] backdrop-blur-md flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-30 h-14 px-3 sm:px-6 border-b border-[var(--border)] bg-[var(--surface-header)] backdrop-blur-md flex items-center justify-between gap-2 sm:gap-3">
       <div className="flex items-center gap-3 min-w-0">
         <button
           id="brand-home-btn"
@@ -62,12 +94,12 @@ export default function Header({
         </button>
 
         {stage === 'studio' && (
-          <div className="hidden sm:flex items-center gap-2 pl-2.5 border-l border-[var(--border)]">
+          <div className="flex items-center gap-2 pl-2.5 border-l border-[var(--border)]">
             <button
               id="new-brief-btn"
               type="button"
               onClick={onNewBrief}
-              className="whitespace-nowrap text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] px-2 py-1 rounded-md hover:bg-[var(--surface-subtle)] transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="r3-press whitespace-nowrap text-[13px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] px-2 py-1 rounded-md hover:bg-[var(--surface-subtle)] transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M19 12H5M12 19l-7-7 7-7" />
@@ -78,12 +110,12 @@ export default function Header({
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 sm:gap-3.5">
+      <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         <button
           id="cmd-open-btn"
           type="button"
           onClick={onOpenCommands}
-          className="inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+          className="r3-press inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
           title={`Quick commands (${isMac ? '⌘K' : 'Ctrl K'})`}
         >
           <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
@@ -96,13 +128,71 @@ export default function Header({
           </kbd>
         </button>
 
-        <span
-          className="hidden md:inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-muted)]"
-          title="No login required. Brief history is optional and local to your browser."
+        <button
+          id="history-open-btn"
+          type="button"
+          onClick={onOpenHistory}
+          className="r3-press inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+          title="Save and lock briefs on this device with a password"
+          aria-label="Saved briefs"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--confirmed)]" />
-          <span>No login · Local history optional</span>
-        </span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          <span className="sr-only sm:not-sr-only">Saved</span>
+          {savedCount > 0 && (
+            <span className="hidden sm:inline font-mono-code text-[10px] px-1 rounded bg-[var(--confirmed-bg)] text-[var(--confirmed)]">
+              {savedCount}
+            </span>
+          )}
+        </button>
+
+        <div ref={privacyWrapRef} className="relative hidden md:inline-flex items-center">
+          <button
+            id="r3-privacy-btn"
+            type="button"
+            aria-expanded={privacyOpen}
+            aria-controls="r3-privacy-popover"
+            onClick={() => setPrivacyOpen((v) => !v)}
+            className="r3-press inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+            title="How your client message is handled"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--confirmed)]" />
+            <span className="underline decoration-dotted underline-offset-4 decoration-[var(--border-strong)]">
+              No login · Local history optional
+            </span>
+          </button>
+
+          <div
+            id="r3-privacy-popover"
+            role="dialog"
+            aria-label="Privacy details"
+            className={`r3-privacy-popover ${privacyOpen ? 'open' : ''}`}
+          >
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--ink)] mb-2">
+              <span className="w-2 h-2 rounded-full bg-[var(--confirmed)]" />
+              <span>Private by default</span>
+            </div>
+            <ul className="space-y-1.5 text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+              <li>• Text is sent to our Railway API &amp; Google Gemini to extract quotes and gaps.</li>
+              <li>• Never stored in a BriefReady database or account — phone numbers, emails, and UPI IDs can be hidden on your device.</li>
+              <li>• Optional tab drafts stay in your browser session until you clear or close the tab.</li>
+            </ul>
+            {onClearDraft && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPrivacyOpen(false);
+                  onClearDraft();
+                }}
+                className="r3-press mt-2.5 w-full text-center text-[11.5px] font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+              >
+                Clear Local Draft
+              </button>
+            )}
+          </div>
+        </div>
 
         <button
           id="snow-toggle"
@@ -113,8 +203,12 @@ export default function Header({
           aria-label="Toggle winter snow and frost"
           title={winterEnabled ? 'Disable winter snow & frost' : 'Enable winter snow & frost'}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07" />
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <line x1="12" y1="2" x2="12" y2="22" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+            <line x1="19.07" y1="4.93" x2="4.93" y2="19.07" />
+            <path d="M9 5l3 3 3-3M9 19l3-3 3 3M5 9l3 3-3 3M19 9l-3 3 3 3" />
           </svg>
         </button>
 

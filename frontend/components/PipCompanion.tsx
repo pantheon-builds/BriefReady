@@ -6,6 +6,8 @@ import type { PetMode } from '@/types/brief';
 interface PipCompanionProps {
   mode: PetMode;
   message: string | null;
+  undo?: (() => void) | null;
+  onDismissMessage?: () => void;
   tucked: boolean;
   errorTick: number;
   onToggleTuck: (tucked: boolean) => void;
@@ -15,6 +17,8 @@ interface PipCompanionProps {
 export default function PipCompanion({
   mode,
   message,
+  undo,
+  onDismissMessage,
   tucked,
   errorTick,
   onToggleTuck,
@@ -60,7 +64,20 @@ export default function PipCompanion({
       role="status" aria-live="polite"
     >
       <div id="pet-bubble" className={message ? 'is-visible' : ''}>
-        {message || ''}
+        <span>{message || ''}</span>
+        {message && undo && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              undo();
+              onDismissMessage?.();
+            }}
+            className="ml-2 underline underline-offset-2 font-semibold text-[var(--confirmed)] hover:opacity-80 cursor-pointer"
+          >
+            Undo
+          </button>
+        )}
       </div>
 
       <button
@@ -130,10 +147,10 @@ export default function PipCompanion({
                 <path d="M34.5 32.6Q37.5 35.4 40.5 32.6" />
               </g>
               <ellipse id="pet-mouth-sleepy" cx="32" cy="38.4" rx="1.6" ry="2.1" fill="var(--pet-eye)" opacity="0" />
-              <g id="pet-zzz" opacity="0" aria-hidden="true" fill="none" stroke="#A5B4FC" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
-                <path id="pet-zzz-1" d="M45 12h4l-4 4h4" />
-                <path id="pet-zzz-2" d="M50 4h5l-5 6h5" />
-                <path id="pet-zzz-3" d="M55 1h3.5l-3.5 3h3.5" />
+              <g id="pet-zzz" opacity="0" aria-hidden="true" fontFamily="var(--font-geist), 'Geist', Inter, sans-serif" fontWeight="700" fill="#A5B4FC">
+                <text id="pet-zzz-1" x="45" y="16" fontSize="8">z</text>
+                <text id="pet-zzz-2" x="50" y="10" fontSize="10">Z</text>
+                <text id="pet-zzz-3" x="55" y="4" fontSize="7.5">z</text>
               </g>
               {/* Sunlit expression (Light Mode ON) */}
               <g id="pet-sun-rays" opacity="0" stroke="#F59E0B" strokeWidth="1.9" strokeLinecap="round">

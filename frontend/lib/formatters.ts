@@ -19,12 +19,17 @@ export function computeVerificationSpans(brief: BriefState): VerificationSpan[] 
     let start: number, end: number;
     if (brief.schema_version === '3.0') {
       const sp = item.span;
-      const offset = sp ? offsets.get(sp.message_id) : undefined;
-      if (!sp || offset === undefined || !Number.isInteger(sp.utf16_start) || !Number.isInteger(sp.utf16_end)) return;
-      const msg = brief.messages?.find(m => m.id === sp.message_id);
-      if (!msg || sp.utf16_start < 0 || sp.utf16_end > msg.text.length || sp.utf16_end <= sp.utf16_start ||
-          msg.text.slice(sp.utf16_start, sp.utf16_end) !== quote) return;
-      start = offset + sp.utf16_start; end = offset + sp.utf16_end;
+      if (!sp && type === 'unclear') {
+        start = text.indexOf(quote); end = start + quote.length;
+        if (start < 0 || text.indexOf(quote, end) >= 0) return;
+      } else {
+        const offset = sp ? offsets.get(sp.message_id) : undefined;
+        if (!sp || offset === undefined || !Number.isInteger(sp.utf16_start) || !Number.isInteger(sp.utf16_end)) return;
+        const msg = brief.messages?.find(m => m.id === sp.message_id);
+        if (!msg || sp.utf16_start < 0 || sp.utf16_end > msg.text.length || sp.utf16_end <= sp.utf16_start ||
+            msg.text.slice(sp.utf16_start, sp.utf16_end) !== quote) return;
+        start = offset + sp.utf16_start; end = offset + sp.utf16_end;
+      }
     } else {
       start = text.indexOf(quote); end = start + quote.length;
       if (start < 0 || text.indexOf(quote, end) >= 0) return; // legacy ambiguous occurrence is not span-verified

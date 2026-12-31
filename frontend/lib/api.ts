@@ -45,7 +45,28 @@ export async function extractBrief(
   // Preserve original timestamps/speakers so backend parsing and offsets remain correct.
   const payloadText = options.messages ? options.messages.map(m => m.text).join("\n") : rawText.trim();
   const payload: ExtractRequest = options.messages ? { messages: options.messages } : { request_text: payloadText };
-  if (options.rubricOverride) payload.rubric_override = options.rubricOverride;
+  const CATEGORY_LABELS: Record<Exclude<ProjectCategory, 'unknown'>, string> = {
+    web: 'Website',
+    mobile: 'Mobile App',
+    branding: 'Branding',
+    saas: 'SaaS',
+  };
+  const applyCategoryOverride = (brief: BriefState): BriefState => {
+    if (!options.rubricOverride || options.rubricOverride === 'unknown') return brief;
+    if (brief.project_classification?.category === options.rubricOverride) return brief;
+    return {
+      ...brief,
+      project_classification: {
+        category: options.rubricOverride,
+        label: CATEGORY_LABELS[options.rubricOverride],
+        confidence: 1,
+        overridden: true,
+      },
+    };
+  };
+  if (options.rubricOverride && options.rubricOverride !== 'unknown') {
+    payload.rubric_override = options.rubricOverride;
+  }
   if (options.userSenderName && !options.messages) payload.user_sender_name = options.userSenderName;
 
   if (payloadText.length < 10 || payloadText.length > 8000) {
@@ -59,7 +80,7 @@ export async function extractBrief(
     await new Promise((r) => setTimeout(r, 450));
     const fb = buildLocalMockResponse(payloadText, true);
     return {
-      brief: { ...hydrateBriefResponse(fb), maskEnabled: options.maskEnabled },
+      brief: applyCategoryOverride({ ...hydrateBriefResponse(fb), maskEnabled: options.maskEnabled }),
       cleanedWhatsAppCount: cleanedCount,
       usedFallback: true,
     };
@@ -73,7 +94,7 @@ export async function extractBrief(
     await new Promise((r) => setTimeout(r, 1150));
     const mock = buildLocalMockResponse(payloadText, false);
     return {
-      brief: { ...hydrateBriefResponse(mock), maskEnabled: options.maskEnabled },
+      brief: applyCategoryOverride({ ...hydrateBriefResponse(mock), maskEnabled: options.maskEnabled }),
       cleanedWhatsAppCount: cleanedCount,
       usedFallback: false,
     };
@@ -109,7 +130,7 @@ export async function extractBrief(
     const hydrated = hydrateBriefResponse(data);
     hydrated.maskEnabled = options.maskEnabled;
     return {
-      brief: hydrated,
+      brief: applyCategoryOverride(hydrated),
       cleanedWhatsAppCount: cleanedCount,
       usedFallback: hydrated.status === 'fallback',
     };
@@ -122,7 +143,7 @@ export async function extractBrief(
     if (USE_MOCK_FALLBACK) {
       const fb = buildLocalMockResponse(payloadText, true);
       return {
-        brief: { ...hydrateBriefResponse(fb), maskEnabled: options.maskEnabled },
+        brief: applyCategoryOverride({ ...hydrateBriefResponse(fb), maskEnabled: options.maskEnabled }),
         cleanedWhatsAppCount: cleanedCount,
         usedFallback: true,
       };

@@ -181,22 +181,24 @@ export default function ParticleCanvas({ stage, phase, burstTick }: ParticleCanv
           p.y += p.vy;
         }
 
+        const lightBoost = !isDark && phaseRef.current === 'burst' ? 1.35 : 1;
+        const a = Math.min(1, p.alpha * lightBoost);
         if (p.accent === 'teal') {
           ctx.fillStyle = isDark
-            ? `rgba(52, 211, 153, ${p.alpha * 0.95})`
-            : `rgba(15, 118, 110, ${p.alpha * 0.85})`;
+            ? `rgba(52, 211, 153, ${a * 0.95})`
+            : `rgba(15, 118, 110, ${Math.min(1, a * 0.92)})`;
         } else if (p.accent === 'amber') {
           ctx.fillStyle = isDark
-            ? `rgba(251, 191, 36, ${p.alpha * 0.85})`
-            : `rgba(180, 83, 9, ${p.alpha * 0.72})`;
+            ? `rgba(217, 164, 65, ${a * 0.85})`
+            : `rgba(180, 83, 9, ${Math.min(1, a * 0.8)})`;
         } else {
           ctx.fillStyle = isDark
-            ? `rgba(228, 228, 231, ${p.alpha * 0.45})`
-            : `rgba(18, 18, 16, ${p.alpha * 0.35})`;
+            ? `rgba(228, 228, 231, ${a * 0.45})`
+            : `rgba(18, 18, 16, ${Math.min(1, a * (phaseRef.current === 'burst' ? 0.52 : 0.35))})`;
         }
 
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, !isDark && phaseRef.current === 'burst' ? p.r * 1.12 : p.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
