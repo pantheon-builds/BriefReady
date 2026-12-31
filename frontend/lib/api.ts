@@ -59,8 +59,8 @@ export async function extractBrief(
       project_classification: {
         category: options.rubricOverride,
         label: CATEGORY_LABELS[options.rubricOverride],
-        confidence: 1,
-        overridden: true,
+        matched_categories: [options.rubricOverride],
+        requires_user_confirmation: false,
       },
     };
   };

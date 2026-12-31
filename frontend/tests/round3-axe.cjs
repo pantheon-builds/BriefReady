@@ -14,9 +14,9 @@ const fixture=require('./fixtures/railway-round3-synthetic.json')['explicit corr
    const result=await p.evaluate(async()=>await window.axe.run());const v=result.violations.filter(v=>['critical','serious'].includes(v.impact));bad+=v.length;console.log(title,JSON.stringify(v.map(x=>({id:x.id,nodes:x.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))));}
  await scan('entry');await p.locator('#entry-textarea').fill('Build a website with contact form. Budget ₹18k. Actually budget ₹12k instead.');await p.locator('#verify-btn').click();await p.getByText('Scope readiness',{exact:true}).waitFor({timeout:90000});await scan('studio light');
  await p.locator('#theme-toggle').click();
- await p.waitForFunction(()=>document.documentElement.classList.contains('dark')&&getComputedStyle(document.querySelector('#studio-tab-brief > span:first-child')).color==='rgb(246, 246, 247)'&&getComputedStyle(document.querySelector('.font-serif-editorial')).color==='rgb(246, 246, 247)');
+ await p.waitForFunction(()=>document.documentElement.classList.contains('dark')&&getComputedStyle(document.querySelector('#studio-tab-brief > span:first-child')).color==='rgb(246, 246, 247)'&&getComputedStyle(document.querySelector('#stage-studio h1')).color==='rgb(246, 246, 247)');
  await p.waitForTimeout(600);await scan('studio dark');
- await p.getByRole('button',{name:'Slack / Notion export'}).click();await scan('team export dialog');await p.keyboard.press('Escape');
- await p.getByRole('button',{name:'Encrypted history',exact:true}).filter({visible:true}).click();await scan('encrypted history dialog');await p.keyboard.press('Escape');
+ await p.getByRole('button',{name:'More copy and share options'}).click();await p.getByRole('menuitem',{name:/Share to Slack \/ Notion/}).click();await scan('team export dialog');await p.keyboard.press('Escape');
+ await p.getByRole('button',{name:'Saved briefs'}).click();await scan('encrypted history dialog');await p.keyboard.press('Escape');
  await b.close();assert.equal(bad,0,'serious violations remain');
 })().catch(e=>{console.error(e);process.exit(1)});
