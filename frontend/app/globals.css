@@ -1215,6 +1215,11 @@ html.dark {
   transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* A hidden notification must not remain exposed to accessibility tools.
+   Keep the visible artwork and its normal-motion slide/fade unchanged. */
+#pet-bubble:not(.is-visible) { visibility: hidden; }
+html.dark #pet-bubble { background: #1D1D21; }
+
 #pet-bubble.is-visible {
   pointer-events: auto;
   opacity: 1;
@@ -2272,6 +2277,26 @@ body.r3-modal-open #pet-dock {
   .r3-pii-pill:active {
     transform: scale(0.96);
   }
+}
+
+
+/* AA text contrast on the existing translucent amber/teal surfaces.
+   Keep the original palettes, layout and active/hover states. */
+html:not(.dark) .r3-warning-chip,
+html:not(.dark) #r3-readiness-cap-badge {
+  color: #92400E;
+}
+html:not(.dark) .r3-pii-pill[aria-pressed="true"],
+html:not(.dark) .r3-pii-pill[aria-pressed="true"]:hover {
+  color: #0B6A63;
+}
+
+/* Respect reduced motion for notification and contact-shield state changes.
+   Normal motion and the winter rendering engine are unchanged. */
+@media (prefers-reduced-motion: reduce) {
+  #pet-dock,
+  #pet-bubble,
+  .r3-pii-pill { transition: none; }
 }
 
 .r3-privacy-popover {

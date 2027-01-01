@@ -220,7 +220,7 @@ export default function StageEntry({
                         selected
                           ? 'is-selected'
                           : s.stress
-                          ? 'border-[var(--unclear)]/40 bg-[var(--unclear-bg)] text-[var(--unclear)] hover:border-[var(--unclear)]'
+                          ? 'r3-warning-chip border-[var(--unclear)]/40 bg-[var(--unclear-bg)] text-[var(--unclear)] hover:border-[var(--unclear)]'
                           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:border-[var(--border-strong)]'
                       }`}
                     >
